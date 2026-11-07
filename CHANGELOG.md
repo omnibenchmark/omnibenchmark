@@ -5,6 +5,7 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## Unreleased
 
+- feat: `ob run` runs git-style `pre-run` and `post-run` hooks configured in the omnibenchmark config (`hooks.<event>`, `hooks.path` or `OB_HOOKS_PATH`, `hooks.timeout`); a failing `pre-run` stops the run with exit code 3, `post-run` gets the run's exit code; `--no-hooks` skips them (design 016, #397)
 - fix: preserve local Apptainer container directives during parallel module resolution and report link failures (#448)
 
 - feat: `gather: {from: x, group_by: [S, T]}` groups by the node of S and the module and parameters at T, merging the stages between them; with `path`, each job nests in a `T.module[.param]` directory (api 0.9.0, design 010 §3.2.2, 007 §3.1.6, #428)

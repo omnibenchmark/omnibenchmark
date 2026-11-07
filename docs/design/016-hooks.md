@@ -1,12 +1,12 @@
 # 016: Run hooks
 
 [![Status: Draft](https://img.shields.io/badge/Status-Draft-yellow.svg)](https://github.com/omnibenchmark/docs/design)
-[![Version: 1](https://img.shields.io/badge/Version-1-blue.svg)](https://github.com/omnibenchmark/docs/design)
+[![Version: 1](https://img.shields.io/badge/Version-2-blue.svg)](https://github.com/omnibenchmark/docs/design)
 
 **Authors**: ben
 **Date**: 2026-11-07
 **Status**: Draft
-**Version**: 1
+**Version**: 2
 **Supersedes**: N/A
 **Reviewed-by**: TBD
 **Related Issues**: [#397](https://github.com/omnibenchmark/omnibenchmark/issues/397) (this design), [#141](https://github.com/omnibenchmark/omnibenchmark/issues/141) (module validation hooks), [#407](https://github.com/omnibenchmark/omnibenchmark/pull/407) (run record, 007 §4.6)
@@ -16,6 +16,7 @@
 | Version | Date | Description | Author |
 |---------|------|-------------|--------|
 | 1 | 2026-11-07 | Initial draft | ben |
+| 2 | 2026-12-14 | post-run whenever pre-run ran; `hooks.path` relative to the config dir; `OB_RUN_ID`; trust model (review on #413) | ben |
 
 ## 1. Problem Statement
 
@@ -55,7 +56,7 @@ As in git: an executable in the hooks directory, named after the event.
 | Hook | Runs | Arguments | Exit status |
 |---|---|---|---|
 | `pre-run` | after the plan is loaded, before modules are fetched or anything is written or executed | `<plan> <out_dir>` | non-zero aborts: ob exits 3, nothing is written |
-| `post-run` | after snakemake exits, whether it succeeded or not | `<plan> <out_dir> <exit_code>` | ignored |
+| `post-run` | exactly once whenever `pre-run` ran (or would have), however the run ends: resolution error, snakemake's exit, Ctrl-C (130) | `<plan> <out_dir> <exit_code>`, ob's final exit status | ignored |
 
 - **Configuration**: in `omnibenchmark.cfg` (the file `ob config` reads and
   writes, `$XDG_CONFIG_HOME/omnibenchmark/`), section `[hooks]`:
@@ -73,13 +74,15 @@ As in git: an executable in the hooks directory, named after the event.
   Comments go on their own lines: the config file has no inline comments, so
   `post-run = obcost ingest ; x` would pass `;` and `x` to the command.
   Set with `ob config hooks.path ~/...` or `ob config hooks.post-run "obcost ingest"`.
-  `OB_HOOKS_PATH` overrides `hooks.path` (git's `core.hooksPath`). For an
-  event, `hooks.<event>` wins over a file in `hooks.path`; a missing or
-  non-executable file is skipped.
+  `OB_HOOKS_PATH` overrides `hooks.path` (git's `core.hooksPath`). A
+  relative path is relative to the config directory, never the cwd: the cwd
+  may be a cloned benchmark repo with its own `hooks/`. For an event,
+  `hooks.<event>` wins over a file in `hooks.path`; a missing file is
+  skipped, a non-executable one is skipped with a warning.
 - **No default directory**: with nothing configured, no hooks run. ob never
   runs hooks from a plan or module repository, for the reason git doesn't run
   hooks from a clone: whoever runs `ob run` chose them.
-- **Timeout**: `hooks.timeout` (default 60 s). ob kills a hook that runs
+- **Timeout**: `hooks.timeout` (default 60 s; a non-number warns and uses 60). ob kills a hook that runs
   longer; for `pre-run` that counts as a veto. Unlike git, because a stuck
   hook would otherwise hold a long run's slot (or a CI job) forever.
 - **Veto exit code**: 3, distinct from a failed run (snakemake's codes) and
@@ -96,9 +99,10 @@ As in git: an executable in the hooks directory, named after the event.
   (3.3): `OB_PLAN_URL` (`provenance.canonical_url`, empty if the plan has
   none), `OB_PLAN_ID`, `OB_PLAN_VERSION`; and the run's slice as
   `OB_SELECTION`, JSON shaped like the run record's `selection` (007 §4.6:
-  `{"until": …}`, `{"module": …}`, `{"filter": <sha256>}`), empty for a full
-  run. The run id is in
-  `<out_dir>/.metadata/manifest.json`. The working directory is the one
+  `{"until": …}`, `{"module": …}`, `{"filter": {"sha256": …, "parent": …}}`),
+  empty for a full run. `post-run` also gets `OB_RUN_ID`, the run record's
+  `run_id`, once the run is recorded (empty if it failed before). The
+  working directory is the one
   `ob run` was started in. Paths are absolute.
 - **Output**: inherited. A hook's stdout goes to ob's stderr (git does the
   same), so it never mixes with `--telemetry` on stdout.
@@ -125,14 +129,24 @@ ob checks this cheaply rather than trusting it:
   is logged as a warning naming the files ("modified by post-run hook").
   It can't fail the run, which has already finished.
 
-Size and mtime don't catch a same-size rewrite that restores the mtime; the
-checks are a guard against mistakes, not against a hook set on tampering,
-which runs with the user's rights anyway (see Configuration above).
+Size and mtime don't catch a same-size rewrite that restores the mtime.
+Symlinks are skipped (`out/human/` points into the result tree, which is
+walked anyway). The out dir is walked twice per run; on very large out dirs
+that is the cost of `post-run`.
+
+**Trust model.** Hooks are fully trusted code: they come only from the
+user's config, run with the user's rights and get ob's whole environment,
+storage credentials included. The checks above catch mistakes, not a hook set
+on tampering. `OB_PLAN_URL`, `OB_PLAN_VERSION` and `OB_PLAN_ID` come from the
+plan, which may not be the user's: they are untrusted, and a shell hook
+quotes them.
 
 ### 3.2 What a hook reads
 
-A `post-run` hook reads what it needs from `<out_dir>`: the last line of
-`.metadata/runs.jsonl` is this run (007 §4.6), the node ids in it lead to the
+A `post-run` hook reads what it needs from `<out_dir>`: the line of
+`.metadata/runs.jsonl` whose `run_id` is `OB_RUN_ID` is this run (007 §4.6;
+not the last line, which with parallel `ob run`s into one out dir may be
+another run's), the node ids in it lead to the
 output and `performance.txt` paths, and `.metadata/manifest.json` has the host.
 That is the whole contract, so it changes only when 007 does.
 
@@ -206,10 +220,12 @@ nothing about remotes.
    `post-run`).
 2. `cli/run.py`: `--no-hooks`. `pre-run` in `_run_benchmark` right after
    the plan loads (resolution already writes `out/Snakefile`), exit 3 on
-   non-zero. `post-run` around `_run_snakemake`, which exits through
-   `sys.exit(returncode)` in both outcomes: `except SystemExit` takes the
-   code, `finally` runs the hook. Hooks set `OB_PLAN_URL`, `OB_PLAN_ID`,
-   `OB_PLAN_VERSION`.
+   non-zero. Everything after `pre-run` sits in one `try`: `except
+   SystemExit` takes the code (`_run_snakemake` and `log_error_and_quit`
+   both exit), other exceptions give 1 or 130, `finally` runs `post-run`.
+   Hooks set `OB_PLAN_URL`, `OB_PLAN_ID`, `OB_PLAN_VERSION`, `OB_SELECTION`
+   (`selection_of()`, the run record's value) and, for `post-run`,
+   `OB_RUN_ID`.
 3. Later: `ob validate outputs` and `ob archive` skip `<out_dir>/.hooks/`.
 4. With #407: `post-run` hooks read `runs.jsonl`, and its `benchmark` block
    gains `canonical_url` (3.3).
@@ -229,8 +245,14 @@ Hooks written into a temporary `OB_HOOKS_PATH`, and a temporary
   an output or `.metadata/` gets a warning naming the file; writing to
   `OB_HOOKS_OUT` is silent.
 - `post-run` gets the snakemake exit code, also after a failed run, and its
-  own exit status doesn't change ob's.
-- `--no-hooks`, `--dry`, and a hook without the executable bit run nothing.
+  own exit status doesn't change ob's. It also runs, with 1, when resolution
+  fails after `pre-run`.
+- `OB_SELECTION` equals the run record's `selection` for `--until` and
+  `--filter`.
+- A relative `hooks.path` resolves under the config directory, not the cwd.
+- `--no-hooks`, `--dry`, and a hook without the executable bit run nothing;
+  the last warns. A non-numeric `hooks.timeout` and a hook that deletes the
+  plan don't crash ob.
 - A hook's stdout ends up on stderr (`--telemetry` output stays valid NDJSON).
 
 ## 6. Future Work
@@ -269,6 +291,18 @@ by `run_id` and append-only, so merging records pulled from several places is
 a union by `run_id`, and pulling twice changes nothing. Runs are grouped by
 plan identity (3.3), so the same benchmark run from a fork, a mirror or a CI
 variant lands in one place.
+
+### 6.3 Open from review (#413)
+
+- **Several hooks per event**: `<hooks.path>/<event>.d/*` in name order
+  (`run-parts`), any non-zero `pre-run` vetoes. Today one file per event
+  needs a dispatcher once there's obcost, a tracker and a notifier.
+- **Plan snapshot**: pass `.metadata/benchmark-<hash>.yaml` instead of the
+  user's plan, an immutable record of what ran keyed by `summary_hash`; the
+  `pre-run` plan hash check then goes away.
+- **`OB_RUN_ID` for `pre-run`**: the run id is minted when the run is
+  recorded, after resolution. Minting it before `pre-run` would give both
+  hooks the same id.
 
 ## 7. References
 
