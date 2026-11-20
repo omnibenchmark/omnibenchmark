@@ -7,6 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 - feat: `gather: {from: x, group_by: [S, T]}` groups by the node of S and the module and parameters at T, merging the stages between them; with `path`, each job nests in a `T.module[.param]` directory (api 0.9.0, design 010 §3.2.2, 007 §3.1.6, #428)
 - feat: api_version 0.9.0; `ob create benchmark` writes the latest api_version (#428)
+- feat: a failed module leaves `failure.json` in its node directory; with `-k` the run continues and a gather runs on the members that succeeded; `ob run --timeout`, `--retry-failed`, and exit 1 when any node failed (api 0.8.0, design 014, #427)
 
 ## [0.8.2](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.1...v0.8.2) (2026-12-07)
 
