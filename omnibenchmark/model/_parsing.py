@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import ValidationError as PydanticValidationError
 
+from .diagnostics import Diagnostic, Severity, SourceMap, Span, loc_to_path
 from .validation import BenchmarkParseError
 
 
@@ -91,60 +92,59 @@ def _get_context_from_data(
     return ErrorContext(stage_id=stage_id, module_id=module_id, values=values)
 
 
-def _find_line_number(
-    line_map: Dict[str, int],
-    loc: tuple,
-    indices: ErrorLocationIndices,
-) -> Optional[int]:
-    """Find the line number in the YAML file by trying different path patterns.
+def _locate(source_map: SourceMap, loc: tuple) -> Tuple[Optional[str], Optional[Span]]:
+    """The YAML path and span for a Pydantic error location.
 
-    Args:
-        line_map: Mapping of YAML paths to line numbers
-        loc: The original error location tuple
-        indices: Extracted location indices
-
-    Returns:
-        Line number if found, None otherwise
+    Falls back to the nearest enclosing path that exists in the source, so a
+    missing field is reported on the mapping that lacks it. Errors raised by
+    whole-benchmark validators (empty location) get no span rather than the
+    entire document.
     """
-    if not line_map:
-        return None
+    path = loc_to_path(loc)
+    matched, span = source_map.lookup(path)
+    if not matched:
+        return path or None, None
+    return path, span
 
-    # Build path patterns from the location tuple
-    patterns = []
 
-    # For nested paths (stages/modules/parameters), build specific patterns
-    if indices.stage_idx is not None and indices.param_idx is not None:
-        patterns.extend(
-            [
-                f"stages[{indices.stage_idx}].modules[{indices.module_idx}].parameters[{indices.param_idx}].values[{indices.value_idx}]",
-                f"stages[{indices.stage_idx}].modules[{indices.module_idx}].parameters[{indices.param_idx}].values",
-                f"stages[{indices.stage_idx}].modules[{indices.module_idx}].parameters[{indices.param_idx}]",
-            ]
+def _pydantic_message(error: Any) -> str:
+    msg = str(error.get("msg", ""))
+    # Pydantic prefixes errors raised as ValueError in validators.
+    return msg.removeprefix("Value error, ")
+
+
+def _diagnostics_from_pydantic(
+    errors: list,
+    source_map: SourceMap,
+    yaml_file_path: Optional[Path],
+) -> List[Diagnostic]:
+    diagnostics = []
+    for error in errors:
+        loc = tuple(error.get("loc", ()))
+        path, span = _locate(source_map, loc)
+        if error.get("type") == "missing":
+            message = f"Missing required field: '{loc[-1] if loc else ''}'"
+            code = "missing-field"
+        else:
+            message = _pydantic_message(error)
+            code = "invalid"
+        diagnostics.append(
+            Diagnostic(
+                severity=Severity.ERROR,
+                message=message,
+                code=code,
+                path=path,
+                file=yaml_file_path,
+                span=span,
+            )
         )
-
-    # For top-level or simple paths, convert location tuple to path string
-    # e.g., ('version',) -> 'version' or ('storage', 'endpoint') -> 'storage.endpoint'
-    if loc:
-        simple_path = ".".join(str(part) for part in loc if isinstance(part, str))
-        if simple_path:
-            patterns.append(simple_path)
-            # For missing nested fields (e.g., storage.endpoint), also try parent path
-            if "." in simple_path:
-                parent_path = ".".join(simple_path.split(".")[:-1])
-                patterns.append(parent_path)
-
-    # Try all patterns
-    for pattern in patterns:
-        if pattern in line_map:
-            return line_map[pattern]
-
-    return None
+    return diagnostics
 
 
 def convert_pydantic_error_to_parse_error(
     pydantic_error: PydanticValidationError,
     data: Dict[str, Any],
-    line_map: Dict[str, int],
+    source_map: SourceMap,
     yaml_file_path: Optional[Path],
 ) -> BenchmarkParseError:
     """Convert a Pydantic validation error to a BenchmarkParseError with context.
@@ -152,11 +152,12 @@ def convert_pydantic_error_to_parse_error(
     Args:
         pydantic_error: The Pydantic validation error
         data: The parsed YAML data dict
-        line_map: Mapping of YAML paths to line numbers
+        source_map: Spans of the YAML paths in the source
         yaml_file_path: Path to the YAML file (if loaded from file)
 
     Returns:
-        BenchmarkParseError with contextual information
+        BenchmarkParseError with contextual information, and one diagnostic
+        per Pydantic error.
     """
     if not pydantic_error.errors():
         return BenchmarkParseError(
@@ -166,6 +167,7 @@ def convert_pydantic_error_to_parse_error(
         )
 
     errors = pydantic_error.errors()
+    diagnostics = _diagnostics_from_pydantic(errors, source_map, yaml_file_path)
 
     # If there are multiple errors, format them all
     if len(errors) > 1:
@@ -186,6 +188,7 @@ def convert_pydantic_error_to_parse_error(
             yaml_file=yaml_file_path,
             line_number=None,  # Multiple errors, no single line number
             original_error=pydantic_error,
+            diagnostics=diagnostics,
         )
 
     # Single error - provide detailed context
@@ -198,10 +201,7 @@ def convert_pydantic_error_to_parse_error(
     # Get contextual information from the data
     context = _get_context_from_data(data, indices)
 
-    # Find the line number in the YAML file
-    line_num = None
-    if yaml_file_path:
-        line_num = _find_line_number(line_map, loc, indices)
+    path, span = _locate(source_map, tuple(loc))
 
     # Format the message to be more helpful
     msg = error.get("msg", str(pydantic_error))
@@ -216,10 +216,13 @@ def convert_pydantic_error_to_parse_error(
     return BenchmarkParseError(
         message=formatted_msg,
         yaml_file=yaml_file_path,
-        line_number=line_num,
+        line_number=span.line if span else None,
         stage_id=context.stage_id,
         module_id=context.module_id,
         parameter_index=indices.param_idx,
         values=context.values,
         original_error=pydantic_error,
+        yaml_path=path,
+        span=span,
+        diagnostics=diagnostics,
     )

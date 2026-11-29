@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Dict, List, TYPE_CHECKING, Any, Optional
 from urllib.parse import urlparse
 
+from .diagnostics import Diagnostic, Severity, Span
+
 if TYPE_CHECKING:
     from .benchmark import SoftwareEnvironment, SoftwareBackendEnum
 
@@ -47,8 +49,14 @@ class BenchmarkParseError(Exception):
         parameter_index: Optional[int] = None,
         values: Optional[List[Any]] = None,
         original_error: Optional[Exception] = None,
+        yaml_path: Optional[str] = None,
+        span: Optional[Span] = None,
+        diagnostics: Optional[List[Diagnostic]] = None,
     ):
         self.message = message
+        self.yaml_path = yaml_path
+        self.span = span
+        self.diagnostics = diagnostics
         self.yaml_file = yaml_file
         self.line_number = line_number
         self.stage_id = stage_id
@@ -57,6 +65,23 @@ class BenchmarkParseError(Exception):
         self.values = values
         self.original_error = original_error
         super().__init__(message)
+
+    def to_diagnostics(self) -> List[Diagnostic]:
+        """This error as diagnostics: one per underlying problem."""
+        if self.diagnostics:
+            return list(self.diagnostics)
+        span = self.span
+        if span is None and self.line_number:
+            span = Span(line=self.line_number)
+        return [
+            Diagnostic(
+                severity=Severity.ERROR,
+                message=self.message,
+                path=self.yaml_path,
+                file=self.yaml_file,
+                span=span,
+            )
+        ]
 
     def __str__(self) -> str:
         """Format a compact, helpful error message with context."""

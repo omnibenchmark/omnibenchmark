@@ -273,6 +273,27 @@ This creates a benchmark directory with:
 - `envs/` - software environment definitions
 - `.git/` - initialized git repository
 
+## Check a plan from an editor or CI
+
+`ob validate plan` prints a readable report by default. Two other formats
+suit tools:
+
+```bash
+ob validate plan benchmark.yaml --format gcc    # file:line:col: severity: message
+ob validate plan benchmark.yaml --format json   # findings with ranges and codes
+```
+
+Each finding is one line in `gcc` format, which most editors read without
+a plugin: VS Code problem matchers, Vim's `errorformat`, Sublime's
+`file_regex`, Emacs `compilation-mode`. Findings with no known location point
+at `1:1`. The exit code is 1 when there is an error; warnings alone exit 0.
+
+The `json` output is `{"version": 1, "diagnostics": [...]}`. Each diagnostic
+has `severity`, `code`, `message`, `path` (the YAML path, e.g.
+`stages[1].modules[0].software_environment`), `file`, `range` (1-based
+`line`, `column`, `end_line`, `end_column`, end exclusive, or `null`) and
+`suggestion`.
+
 ## Set the default author for new benchmarks and modules
 
 `ob create benchmark` and `ob create module` prefill the author name and email

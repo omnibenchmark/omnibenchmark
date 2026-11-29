@@ -8,7 +8,6 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -23,65 +22,21 @@ from pydantic import (
 from omnibenchmark.model._merge import merge_dict_list
 
 from ._parsing import convert_pydantic_error_to_parse_error
+from .diagnostics import load_yaml_with_source_map
 from .params import Params
 from .validation import BenchmarkParseError, BenchmarkValidator, ValidationError
 
 
-class LineNumberLoader(yaml.SafeLoader):
-    """Custom YAML loader that tracks line numbers for better error reporting."""
-
-    def compose_node(self, parent, index):
-        # Get the line number where the node starts
-        line = self.line + 1  # YAML lines are 0-indexed, we need 1-indexed for the user
-        node = super().compose_node(parent, index)
-        # I use setattr to avoid type checker errors with dynamic attributes (__line__ is our custom attribute)
-        setattr(node, "__line__", line)
-        return node
-
-
 def load_yaml_with_lines(file_path: Path) -> tuple[Dict[str, Any], Dict[str, int]]:
+    """Load a YAML file and map each YAML path to the line it starts on.
+
+    Kept for callers that only need lines; ``load_yaml_with_source_map``
+    gives full ranges.
     """
-    Load YAML file and track line numbers for error reporting.
-
-    Returns:
-        tuple: (data dict, line_map dict mapping paths to line numbers)
-    """
-    with open(file_path, "r") as f:
-        yaml_content = f.read()
-        loader = LineNumberLoader(yaml_content)
-        data = loader.get_single_data()
-
-    # Build a map of paths to line numbers
-    line_map = {}
-
-    def traverse(node, path=""):
-        """Traverse YAML nodes and build line map."""
-        if hasattr(node, "__line__"):
-            line_map[path] = node.__line__
-
-        if node.id == "mapping":
-            # Dictionary node
-            for key_node, value_node in node.value:
-                key = key_node.value
-                new_path = f"{path}.{key}" if path else key
-                if hasattr(value_node, "__line__"):
-                    line_map[new_path] = value_node.__line__
-                traverse(value_node, new_path)
-        elif node.id == "sequence":
-            # List node
-            for i, item_node in enumerate(node.value):
-                new_path = f"{path}[{i}]"
-                if hasattr(item_node, "__line__"):
-                    line_map[new_path] = item_node.__line__
-                traverse(item_node, new_path)
-
-    # Parse again with line tracking
-    with open(file_path, "r") as f:
-        loader = LineNumberLoader(f)
-        root_node = loader.get_single_node()
-        traverse(root_node)
-
-    return data, line_map
+    data, source_map = load_yaml_with_source_map(
+        Path(file_path).read_text(), name=str(file_path)
+    )
+    return data, source_map.line_map()
 
 
 def _is_environment_url(string: str) -> bool:
@@ -1089,7 +1044,6 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
     @classmethod
     def from_yaml(cls, path_or_content: Union[str, Path]) -> "Benchmark":
         """Load benchmark from YAML file or string content."""
-        line_map = {}
         yaml_file_path = None
 
         if isinstance(path_or_content, (str, Path)) and "\n" not in str(
@@ -1097,10 +1051,14 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         ):
             # Treat as file path
             yaml_file_path = Path(path_or_content)
-            data, line_map = load_yaml_with_lines(yaml_file_path)
+            data, source_map = load_yaml_with_source_map(
+                yaml_file_path.read_text(), name=str(yaml_file_path)
+            )
         else:
-            # Treat as YAML content string
-            data = yaml.safe_load(str(path_or_content))
+            # Treat as YAML content string; tracked the same way, so
+            # diagnostics on an unsaved editor buffer still have locations.
+            data, source_map = load_yaml_with_source_map(str(path_or_content))
+        line_map = source_map.line_map()
 
         # An empty YAML document loads as None; every access below would then
         # die with a bare TypeError instead of pointing at the file (#391).
@@ -1139,6 +1097,8 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     ),
                     yaml_file=yaml_file_path,
                     line_number=line_map.get("stages") if line_map else None,
+                    yaml_path="stages",
+                    span=source_map.get("stages"),
                     original_error=None,
                 )
             for stage_idx, stage in enumerate(data["stages"]):
@@ -1152,6 +1112,8 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                         line_number=line_map.get(f"stages[{stage_idx}]")
                         if line_map
                         else None,
+                        yaml_path=f"stages[{stage_idx}]",
+                        span=source_map.get(f"stages[{stage_idx}]"),
                         original_error=None,
                     )
                 if "modules" in stage:
@@ -1167,6 +1129,8 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                             line_number=line_map.get(f"stages[{stage_idx}].modules")
                             if line_map
                             else None,
+                            yaml_path=f"stages[{stage_idx}].modules",
+                            span=source_map.get(f"stages[{stage_idx}].modules"),
                             stage_id=stage_id,
                             original_error=None,
                         )
@@ -1193,7 +1157,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
 
                                     # Find line number for this parameter
                                     param_line = None
-                                    if line_map and yaml_file_path:
+                                    if line_map:
                                         possible_paths = [
                                             f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}].values",
                                             f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}]",
@@ -1243,7 +1207,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
 
                                         # Try to find the line number in the YAML file
                                         line_num = None
-                                        if line_map and yaml_file_path:
+                                        if line_map:
                                             # Try different path patterns to find the line
                                             possible_paths = [
                                                 f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}]",
@@ -1293,7 +1257,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 if has_old_format_fields:
                     # Reject mixed format
                     line_num = None
-                    if line_map and yaml_file_path:
+                    if line_map:
                         # Try to find storage field line number
                         for path in ["storage", "storage_api", "storage_bucket_name"]:
                             if path in line_map:
@@ -1313,7 +1277,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         except PydanticValidationError as e:
             # Convert Pydantic validation error to BenchmarkParseError with context
             parse_error = convert_pydantic_error_to_parse_error(
-                e, data, line_map, yaml_file_path
+                e, data, source_map, yaml_file_path
             )
             raise parse_error from e
 
@@ -1775,8 +1739,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             for o in c.outputs or []:
                 if o.foreach:
                     raise ValueError(
-                        f"Output '{o.id}': metric collectors cannot declare "
-                        f"foreach."
+                        f"Output '{o.id}': metric collectors cannot declare foreach."
                     )
         for stage in self.stages:
             foreach = [o for o in stage.outputs or [] if o.foreach]

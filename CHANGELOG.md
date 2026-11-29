@@ -3,6 +3,11 @@
 This document records all notable changes to `omnibenchmark`.
 This project adheres to [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## Unreleased
+
+- feat: `ob validate plan --format gcc|json` reports every finding with its location, for editors and CI (#439)
+- fix: plan errors point at the right line for one-line entries, and plans given as text are located too (#439)
+
 ## [0.8.0](https://github.com/omnibenchmark/omnibenchmark/releases/tag/v0.8.0) (Nov 26th 2026)
 
 - feat: `ob describe plan [--json]` prints a plan's identity (#414)

@@ -664,9 +664,7 @@ class TestEdgeCasesAndErrorHandling:
             yaml_path = f.name
 
         try:
-            with patch(
-                "omnibenchmark.cli.validate.BenchmarkModel.from_yaml"
-            ) as mock_from_yaml:
+            with patch("omnibenchmark.core.lint.Benchmark.from_yaml") as mock_from_yaml:
                 mock_from_yaml.return_value = MagicMock()
 
                 # Simulate a FutureWarning during validation
