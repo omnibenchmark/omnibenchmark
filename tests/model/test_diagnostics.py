@@ -157,3 +157,24 @@ class TestDiagnostic:
             "range": {"line": 1, "column": 2, "end_line": 1, "end_column": 4},
             "suggestion": None,
         }
+
+
+@pytest.mark.short
+class TestFind:
+    def test_scalar_below_path(self):
+        _, source_map = load_yaml_with_source_map("a:\n  b: [x, y]\nc: y\n")
+        assert source_map.find("a", "y") == ("a.b[1]", Span(2, 10, 2, 11))
+
+    def test_key_when_no_scalar_matches(self):
+        _, source_map = load_yaml_with_source_map("envs:\n  py: {conda: e.yml}\n")
+        path, span = source_map.find("envs", "py")
+        assert path == "envs.py" and span.line == 2
+
+    def test_falls_back_to_path(self):
+        _, source_map = load_yaml_with_source_map("a:\n  b: 1\n")
+        assert source_map.find("a.b", "zzz")[0] == "a.b"
+
+    def test_alias(self):
+        _, source_map = load_yaml_with_source_map("envs:\n  py: {conda: e.yml}\n")
+        source_map.alias("envs[0]", "envs.py")
+        assert source_map.get("envs[0].conda") == source_map.get("envs.py.conda")

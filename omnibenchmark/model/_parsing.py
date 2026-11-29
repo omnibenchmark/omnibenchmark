@@ -6,7 +6,15 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from pydantic import ValidationError as PydanticValidationError
 
-from .diagnostics import Diagnostic, Severity, SourceMap, Span, loc_to_path
+from .diagnostics import (
+    Diagnostic,
+    PlanError,
+    Severity,
+    SourceMap,
+    Span,
+    loc_to_path,
+    locate,
+)
 from .validation import BenchmarkParseError
 
 
@@ -93,13 +101,7 @@ def _get_context_from_data(
 
 
 def _locate(source_map: SourceMap, loc: tuple) -> Tuple[Optional[str], Optional[Span]]:
-    """The YAML path and span for a Pydantic error location.
-
-    Falls back to the nearest enclosing path that exists in the source, so a
-    missing field is reported on the mapping that lacks it. Errors raised by
-    whole-benchmark validators (empty location) get no span rather than the
-    entire document.
-    """
+    """The YAML path and span for a Pydantic location; none for the whole plan."""
     path = loc_to_path(loc)
     matched, span = source_map.lookup(path)
     if not matched:
@@ -121,6 +123,12 @@ def _diagnostics_from_pydantic(
     diagnostics = []
     for error in errors:
         loc = tuple(error.get("loc", ()))
+        cause = (error.get("ctx") or {}).get("error")
+        if isinstance(cause, PlanError):
+            diagnostics.append(
+                locate(cause, source_map, yaml_file_path, base=loc_to_path(loc))
+            )
+            continue
         path, span = _locate(source_map, loc)
         if error.get("type") == "missing":
             message = f"Missing required field: '{loc[-1] if loc else ''}'"
@@ -201,7 +209,7 @@ def convert_pydantic_error_to_parse_error(
     # Get contextual information from the data
     context = _get_context_from_data(data, indices)
 
-    path, span = _locate(source_map, tuple(loc))
+    path, span = diagnostics[0].path, diagnostics[0].span
 
     # Format the message to be more helpful
     msg = error.get("msg", str(pydantic_error))

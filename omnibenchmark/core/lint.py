@@ -1,9 +1,4 @@
-"""Collect every finding about a plan file as structured diagnostics.
-
-Runs what ``ob validate plan`` checks (YAML syntax, the model, execution
-context, validator scripts) and returns the findings instead of printing
-them, so the CLI can render them as text, ``file:line:col`` lines or JSON.
-"""
+"""Everything ``ob validate plan`` checks, as a list of diagnostics."""
 
 import logging
 import re
@@ -21,8 +16,10 @@ from omnibenchmark.model import Benchmark
 from omnibenchmark.model.diagnostics import (
     Diagnostic,
     Severity,
+    SourceMap,
     Span,
     from_yaml_error,
+    locate,
 )
 from omnibenchmark.model.validation import BenchmarkParseError, ValidationError
 
@@ -42,11 +39,7 @@ class _Collect(logging.Handler):
 
 @contextmanager
 def _captured_logger_warnings() -> Iterator[_Collect]:
-    """Route the package logger's warnings to a list while the plan loads.
-
-    Parsing still reports some deprecations through the logger; captured here
-    they become diagnostics instead of text on stdout.
-    """
+    """Collect the package logger's warnings instead of printing them."""
     collect = _Collect()
     handlers, propagate = logger.handlers[:], logger.propagate
     logger.handlers = [collect]
@@ -58,9 +51,7 @@ def _captured_logger_warnings() -> Iterator[_Collect]:
 
 
 def _about_the_plan(w: warnings.WarningMessage) -> bool:
-    """FutureWarnings are how the model flags deprecated plan syntax; other
-    categories count only when raised from ob itself (stacklevel can point
-    into pydantic, so the file alone is not enough)."""
+    """FutureWarnings, or anything raised from ob's own files."""
     if issubclass(w.category, FutureWarning):
         return True
     return Path(w.filename).resolve().is_relative_to(_PACKAGE_DIR)
@@ -104,6 +95,7 @@ def lint_plan(plan: Path) -> List[Diagnostic]:
     """All diagnostics for the plan at ``plan``, in the order they were found."""
     diagnostics: List[Diagnostic] = []
     model: Optional[Benchmark] = None
+    source_map: Optional[SourceMap] = None
 
     with (
         warnings.catch_warnings(record=True) as caught,
@@ -111,7 +103,7 @@ def lint_plan(plan: Path) -> List[Diagnostic]:
     ):
         warnings.simplefilter("always")
         try:
-            model = Benchmark.from_yaml(plan)
+            model, source_map = Benchmark.from_yaml_with_source_map(plan)
         except FileNotFoundError:
             diagnostics += _errors("Benchmark YAML file not found.", plan, "io")
         except yaml.YAMLError as e:
@@ -119,14 +111,12 @@ def lint_plan(plan: Path) -> List[Diagnostic]:
         except BenchmarkParseError as e:
             diagnostics += e.to_diagnostics()
         except ValidationError as e:
-            # Raised by the model's structure checks, which pydantic does not
-            # wrap (not a ValueError).
-            diagnostics += _errors(e.errors, plan)
+            diagnostics += e.diagnostics or _errors(e.errors, plan)
         except PydanticValidationError as e:
             diagnostics += _errors([err["msg"] for err in e.errors()], plan)
         except ValueError as e:
             diagnostics += _errors(str(e), plan)
-        except Exception as e:  # report, don't crash the editor's linter run
+        except Exception as e:
             diagnostics += _errors(f"Unexpected error: {e}", plan, "internal")
 
         if model is not None:
@@ -134,7 +124,7 @@ def lint_plan(plan: Path) -> List[Diagnostic]:
             try:
                 model.validate_execution_context(benchmark_dir)
             except ValidationError as e:
-                diagnostics += _errors(e.errors, plan)
+                diagnostics += [locate(m, source_map, plan) for m in e.messages]
             for script in missing_scripts(declared_validators(model, benchmark_dir)):
                 diagnostics += _errors(
                     f"Validator script not found: {script}", plan, "missing-file"

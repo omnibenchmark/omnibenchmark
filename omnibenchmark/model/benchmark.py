@@ -22,17 +22,25 @@ from pydantic import (
 from omnibenchmark.model._merge import merge_dict_list
 
 from ._parsing import convert_pydantic_error_to_parse_error
-from .diagnostics import load_yaml_with_source_map
+from .diagnostics import (
+    Finding,
+    PlanError,
+    SourceMap,
+    load_yaml_with_source_map,
+    locate,
+)
 from .params import Params
-from .validation import BenchmarkParseError, BenchmarkValidator, ValidationError
+from .validation import (
+    BenchmarkParseError,
+    BenchmarkValidator,
+    ValidationError,
+    _closest,
+    _did_you_mean,
+)
 
 
 def load_yaml_with_lines(file_path: Path) -> tuple[Dict[str, Any], Dict[str, int]]:
-    """Load a YAML file and map each YAML path to the line it starts on.
-
-    Kept for callers that only need lines; ``load_yaml_with_source_map``
-    gives full ranges.
-    """
+    """Load a YAML file and map each YAML path to its start line."""
     data, source_map = load_yaml_with_source_map(
         Path(file_path).read_text(), name=str(file_path)
     )
@@ -1044,6 +1052,13 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
     @classmethod
     def from_yaml(cls, path_or_content: Union[str, Path]) -> "Benchmark":
         """Load benchmark from YAML file or string content."""
+        return cls.from_yaml_with_source_map(path_or_content)[0]
+
+    @classmethod
+    def from_yaml_with_source_map(
+        cls, path_or_content: Union[str, Path]
+    ) -> "tuple[Benchmark, SourceMap]":
+        """``from_yaml``, also returning the source map."""
         yaml_file_path = None
 
         if isinstance(path_or_content, (str, Path)) and "\n" not in str(
@@ -1055,8 +1070,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 yaml_file_path.read_text(), name=str(yaml_file_path)
             )
         else:
-            # Treat as YAML content string; tracked the same way, so
-            # diagnostics on an unsaved editor buffer still have locations.
+            # Treat as YAML content string
             data, source_map = load_yaml_with_source_map(str(path_or_content))
         line_map = source_map.line_map()
 
@@ -1077,11 +1091,24 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             data["software_environments"], dict
         ):
             envs: List[Dict[str, Any]] = []
-            for env_id, env_config in data["software_environments"].items():
+            for env_idx, (env_id, env_config) in enumerate(
+                data["software_environments"].items()
+            ):
                 env_dict = dict(env_config) if env_config else {}
                 env_dict["id"] = env_id
                 envs.append(env_dict)
+                source_map.alias(
+                    f"software_environments[{env_idx}]",
+                    f"software_environments.{env_id}",
+                )
             data["software_environments"] = envs
+
+        stages_data = data.get("stages") if isinstance(data, dict) else None
+        for stage_idx, stage in enumerate(stages_data or []):
+            if isinstance(stage, dict) and isinstance(stage.get("gather"), dict):
+                source_map.alias(
+                    f"stages[{stage_idx}].gather[0]", f"stages[{stage_idx}].gather"
+                )
 
         # Generate parameter IDs for modules. These pre-walks reach the raw
         # YAML values before pydantic can reject them, so a null where a list
@@ -1273,7 +1300,13 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
 
         try:
             # Pass line_map through validation context for better error messages
-            return cls.model_validate(data, context={"line_map": line_map})
+            model = cls.model_validate(data, context={"line_map": line_map})
+            return model, source_map
+        except ValidationError as e:
+            e.diagnostics = [
+                locate(finding, source_map, yaml_file_path) for finding in e.messages
+            ]
+            raise
         except PydanticValidationError as e:
             # Convert Pydantic validation error to BenchmarkParseError with context
             parse_error = convert_pydantic_error_to_parse_error(
@@ -1652,33 +1685,41 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # and `Stage.gather` were introduced in 0.7.0 and must not be used by
         # older specs.
         if self.api_version < APIVersion.V0_7_0:
-            for stage in self.stages:
+            for i, stage in enumerate(self.stages):
                 if stage.provides:
-                    raise ValueError(
+                    raise PlanError(
                         f"Stage '{stage.id}' uses `provides`, which requires "
                         f"api_version ≥ 0.7.0 (this benchmark declares "
-                        f"{self.api_version.value})."
+                        f"{self.api_version.value}).",
+                        f"stages[{i}].provides",
+                        code="requires-api-version",
                     )
                 if stage.gather:
-                    raise ValueError(
+                    raise PlanError(
                         f"Stage '{stage.id}' uses `gather`, which requires "
                         f"api_version ≥ 0.7.0 (this benchmark declares "
-                        f"{self.api_version.value})."
+                        f"{self.api_version.value}).",
+                        f"stages[{i}].gather",
+                        code="requires-api-version",
                     )
-                for module in stage.modules:
+                for j, module in enumerate(stage.modules):
                     if module.provides:
-                        raise ValueError(
+                        raise PlanError(
                             f"Module '{module.id}' uses `provides`, which "
                             f"requires api_version ≥ 0.7.0 (this benchmark "
-                            f"declares {self.api_version.value})."
+                            f"declares {self.api_version.value}).",
+                            f"stages[{i}].modules[{j}].provides",
+                            code="requires-api-version",
                         )
 
         # 0.8.0 replaces metric collectors with gather stages (010 §3.6).
         if self.metric_collectors and self.api_version >= APIVersion.V0_8_0:
             ids = ", ".join(c.id for c in self.metric_collectors)
-            raise ValueError(
+            raise PlanError(
                 f"`metric_collectors` ({ids}) were removed in api_version 0.8.0; "
-                f"use a stage with `gather:` instead (design 010 §3.6)."
+                f"use a stage with `gather:` instead (design 010 §3.6).",
+                "metric_collectors",
+                code="removed",
             )
 
         for collector in self.metric_collectors or []:
@@ -1698,16 +1739,22 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         if (
             self.validators or declares_validator
         ) and self.api_version < APIVersion.V0_8_0:
-            raise ValueError(
+            raise PlanError(
                 f"`validators` requires api_version ≥ 0.8.0 (this benchmark "
-                f"declares {self.api_version.value})."
+                f"declares {self.api_version.value}).",
+                "validators" if self.validators else "stages",
+                code="requires-api-version",
             )
 
         # Node ids join stage and module ids with `-` and `.`; keeping those out
         # of the ids makes a node id parse back into its segments. Enforced from
         # 0.8.0, a warning before so existing plans keep loading. See 004 §3.13.
-        for entity, kind in [(s, "Stage") for s in self.stages] + [
-            (m, "Module") for s in self.stages for m in s.modules
+        for entity, kind, path in [
+            (s, "Stage", f"stages[{i}].id") for i, s in enumerate(self.stages)
+        ] + [
+            (m, "Module", f"stages[{i}].modules[{j}].id")
+            for i, s in enumerate(self.stages)
+            for j, m in enumerate(s.modules)
         ]:
             if _ID_PATTERN.fullmatch(entity.id):
                 continue
@@ -1717,7 +1764,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             )
             # Whitespace breaks the generated rules at every api version (#402).
             if self.api_version >= APIVersion.V0_8_0 or re.search(r"\s", entity.id):
-                raise ValueError(msg)
+                raise PlanError(msg, path, code="invalid-id")
             warnings.warn(
                 f"{msg} This becomes an error at api_version 0.8.0.",
                 FutureWarning,
@@ -1728,11 +1775,14 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # `--<id>` input flags downstream, nowhere else, so only `=` and
         # whitespace are out.
         if self.api_version >= APIVersion.V0_8_0:
-            for o in [o for s in self.stages for o in s.outputs or []]:
-                if _BAD_OUTPUT_ID.search(o.id):
-                    raise ValueError(
-                        f"Output id '{o.id}' may not contain '=' or whitespace."
-                    )
+            for i, s in enumerate(self.stages):
+                for k, o in enumerate(s.outputs or []):
+                    if _BAD_OUTPUT_ID.search(o.id):
+                        raise PlanError(
+                            f"Output id '{o.id}' may not contain '=' or whitespace.",
+                            f"stages[{i}].outputs[{k}].id",
+                            code="invalid-id",
+                        )
 
         # `foreach` outputs (design 013): 0.8.0+, one per stage, stages only.
         for c in self.metric_collectors or []:
@@ -1741,40 +1791,50 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     raise ValueError(
                         f"Output '{o.id}': metric collectors cannot declare foreach."
                     )
-        for stage in self.stages:
+        for i, stage in enumerate(self.stages):
             foreach = [o for o in stage.outputs or [] if o.foreach]
             if foreach and self.api_version < APIVersion.V0_8_0:
-                raise ValueError(
+                raise PlanError(
                     f"Stage '{stage.id}' uses `foreach`, which requires "
                     f"api_version ≥ 0.8.0 (this benchmark declares "
-                    f"{self.api_version.value})."
+                    f"{self.api_version.value}).",
+                    f"stages[{i}].outputs",
+                    code="requires-api-version",
                 )
             if len(foreach) > 1:
-                raise ValueError(
+                raise PlanError(
                     f"Stage '{stage.id}' declares foreach on "
-                    f"{', '.join(o.id for o in foreach)}; at most one is allowed."
+                    f"{', '.join(o.id for o in foreach)}; at most one is allowed.",
+                    f"stages[{i}].outputs",
                 )
         captures = {
             o.foreach for s in self.stages for o in s.outputs or [] if o.foreach
         }
-        for stage in self.stages:
+        for i, stage in enumerate(self.stages):
             if stage.over is None:
                 continue
+            over = f"stages[{i}].over"
             if self.api_version < APIVersion.V0_8_0:
-                raise ValueError(
+                raise PlanError(
                     f"Stage '{stage.id}' uses `over`, which requires "
                     f"api_version ≥ 0.8.0 (this benchmark declares "
-                    f"{self.api_version.value})."
+                    f"{self.api_version.value}).",
+                    over,
+                    code="requires-api-version",
                 )
             if stage.over not in captures:
-                raise ValueError(
+                raise PlanError(
                     f"Stage '{stage.id}': over '{stage.over}' names no `foreach` "
-                    f"capture; declared: {sorted(captures) or 'none'}."
+                    f"capture; declared: {sorted(captures) or 'none'}.",
+                    over,
+                    code="unknown-capture",
+                    suggestion=_closest(stage.over, sorted(captures)),
                 )
             if not stage.inputs:
-                raise ValueError(
+                raise PlanError(
                     f"Stage '{stage.id}' declares `over` but no inputs; there is "
-                    f"nothing to expand."
+                    f"nothing to expand.",
+                    over,
                 )
 
         # Below 0.5 `--name` is the dataset id, so downstream modules write
@@ -1788,13 +1848,16 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # (root dataset identity) on every node; letting a stage advertise
         # either would silently clobber the user's value and make a downstream
         # `requires:` gate on an accident of propagation. See 008 §3.5.
-        for stage in self.stages:
+        for i, stage in enumerate(self.stages):
             for label in stage.provides or []:
                 if label in _RESERVED_PROVIDES_LABELS:
-                    raise ValueError(
+                    raise PlanError(
                         f"Stage '{stage.id}' declares reserved label "
                         f"'{label}' in `provides`. '{label}' is a builtin "
-                        f"populated by the runtime; choose another name."
+                        f"populated by the runtime; choose another name.",
+                        f"stages[{i}].provides",
+                        token=label,
+                        code="reserved-label",
                     )
 
         # A gather groups by a stage id and binds a label of that name to the
@@ -1805,13 +1868,16 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # silently on the other. Keeping the two namespaces disjoint removes the
         # whole class instead of special-casing the gather. See 008 §3.5.
         stage_ids = {stage.id for stage in self.stages}
-        for stage in self.stages:
+        for i, stage in enumerate(self.stages):
             for label in stage.provides or []:
                 if label in stage_ids:
-                    raise ValueError(
+                    raise PlanError(
                         f"Stage '{stage.id}' declares label '{label}' in "
                         f"`provides`, but '{label}' is also a stage id. "
-                        f"Hint: rename the label."
+                        f"Hint: rename the label.",
+                        f"stages[{i}].provides",
+                        token=label,
+                        code="reserved-label",
                     )
 
         # A label names an axis, and one stage defines it. Two stages declaring
@@ -1823,15 +1889,18 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # well-defined and reports the problem where it was written. See 008
         # §3.5 "Label ownership".
         label_owner: Dict[str, str] = {}
-        for stage in self.stages:
+        for i, stage in enumerate(self.stages):
             for label in stage.provides or []:
                 owner = label_owner.setdefault(label, stage.id)
                 if owner != stage.id:
-                    raise ValueError(
+                    raise PlanError(
                         f"Stage '{stage.id}' declares label '{label}' in "
                         f"`provides`, but stage '{owner}' already declares it. "
                         f"A label is owned by exactly one stage; rename one of "
-                        f"them."
+                        f"them.",
+                        f"stages[{i}].provides",
+                        token=label,
+                        code="duplicate-label",
                     )
 
         # A module can only bind a label its stage advertises. A `provides` key
@@ -1839,16 +1908,20 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # (`_resolve_label_value` iterates the stage's labels), so it would
         # silently fall through to the module_id default and break a downstream
         # `requires:` gate with no diagnostic. See 008 §2 (no silent absence).
-        for stage in self.stages:
+        for i, stage in enumerate(self.stages):
             declared = set(stage.provides or [])
-            for module in stage.modules:
+            for j, module in enumerate(stage.modules):
                 for label in module.provides or {}:
                     if label not in declared:
-                        raise ValueError(
+                        raise PlanError(
                             f"Module '{module.id}' binds label '{label}' in "
                             f"`provides`, but stage '{stage.id}' does not "
                             f"declare it. Add '{label}' to the stage's "
-                            f"`provides` list or fix the key."
+                            f"`provides` list or fix the key.",
+                            f"stages[{i}].modules[{j}].provides",
+                            token=label,
+                            code="unknown-label",
+                            suggestion=_closest(label, sorted(declared)),
                         )
 
         # A `requires:` gate matches against the upstream lineage, so it needs
@@ -1856,70 +1929,88 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # each gets its own diagnostic. Read "has upstream producers" off
         # `get_stage_implicit_inputs`, which folds in `gather.from` — a gather
         # consumes real producers and is not a root. See 008 §2, 010 §3.3.
-        for stage in self.stages:
-            gated = next((m for m in stage.modules if m.requires), None)
-            if gated is None:
+        for i, stage in enumerate(self.stages):
+            gated_idx = next(
+                (j for j, m in enumerate(stage.modules) if m.requires), None
+            )
+            if gated_idx is None:
                 continue
+            gated = stage.modules[gated_idx]
+            requires = f"stages[{i}].modules[{gated_idx}].requires"
             # A gather has upstream producers but cuts the chain, exposing only
             # its group key, and `expand_gather_stage` never evaluates
             # `requires` — accepting it would make the gate silently inert.
             # Gating on the group key itself is 010 Phase 2.
             if stage.gather:
                 collected = ", ".join(f"'{spec.from_}'" for spec in stage.gather)
-                raise ValueError(
+                raise PlanError(
                     f"Module '{gated.id}' in gather stage '{stage.id}' "
                     f"declares `requires`, but a gather collects members from "
                     f"many lineages at once, so there is no single lineage to "
                     f"match. Hint: move the `requires` to the modules "
                     f"producing {collected} — it will then decide which "
-                    f"members get gathered."
+                    f"members get gathered.",
+                    requires,
                 )
             if not self.get_stage_implicit_inputs(stage):
-                raise ValueError(
+                raise PlanError(
                     f"Module '{gated.id}' in initial stage '{stage.id}' "
                     f"declares `requires`, but an initial stage has no "
                     f"upstream lineage to match against. Hint: remove the "
-                    f"`requires` filter, or move the module to a later stage."
+                    f"`requires` filter, or move the module to a later stage.",
+                    requires,
                 )
 
         # A gather's `group_by` must name a real stage to partition members by,
         # and binding its id as a label must not clobber a runtime builtin.
         # Only the `group_by` target is constrained — a stage merely *called*
         # `dataset` is legal and stays legal in released 0.6 specs.
-        for stage in self.stages:
+        for i, stage in enumerate(self.stages):
             for spec in stage.gather or []:
                 if spec.group_by is None:
                     continue
                 if spec.group_by not in stage_ids:
-                    raise ValueError(
+                    raise PlanError(
                         f"Stage '{stage.id}' gathers with `group_by: "
-                        f"{spec.group_by}`, which is not a known stage id."
+                        f"{spec.group_by}`, which is not a known stage id"
+                        + _did_you_mean(spec.group_by, sorted(stage_ids))
+                        + ".",
+                        f"stages[{i}].gather",
+                        token=spec.group_by,
+                        code="unknown-stage",
+                        suggestion=_closest(spec.group_by, sorted(stage_ids)),
                     )
                 if spec.group_by in _RESERVED_PROVIDES_LABELS:
-                    raise ValueError(
+                    raise PlanError(
                         f"Stage '{stage.id}' gathers with `group_by: "
                         f"{spec.group_by}`, but '{spec.group_by}' is a "
-                        f"reserved builtin label. Hint: rename the stage."
+                        f"reserved builtin label. Hint: rename the stage.",
+                        f"stages[{i}].gather",
+                        token=spec.group_by,
+                        code="reserved-label",
                     )
 
         # A gather may declare `inputs:` only when it is the child of one group
         # node (api >= 0.8.0, `group_by` set): the inputs resolve from that
         # node's lineage (010 §3.5.2). A global gather, or a module-grouped one
         # before 0.8.0, merges lineages and has nothing to resolve them from.
-        for stage in self.stages:
+        for i, stage in enumerate(self.stages):
             if not (stage.gather and stage.inputs):
                 continue
             if self.api_version < APIVersion.V0_8_0:
-                raise ValueError(
+                raise PlanError(
                     f"Stage '{stage.id}' declares `inputs:` on a gather, which "
                     f"requires api_version >= 0.8.0 (this benchmark declares "
-                    f"{self.api_version.value})."
+                    f"{self.api_version.value}).",
+                    f"stages[{i}].inputs",
+                    code="requires-api-version",
                 )
             if stage.gather[0].group_by is None:
-                raise ValueError(
+                raise PlanError(
                     f"Stage '{stage.id}' declares `inputs:` on a global gather. "
                     f"Only a gather with `group_by` has one lineage to resolve "
-                    f"them from."
+                    f"them from.",
+                    f"stages[{i}].inputs",
                 )
 
         # Call the pure model validation from the validator base class
@@ -1950,9 +2041,16 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
 
         # Validate software environment paths (if benchmark_dir provided)
         if self.software_backend != SoftwareBackendEnum.host:
-            for env in self.software_environments:
+            for env_idx, env in enumerate(self.software_environments):
                 env_errors = self._validate_environment_path(env, benchmark_dir)
-                errors.extend(env_errors)
+                errors.extend(
+                    Finding(
+                        message,
+                        f"software_environments[{env_idx}]",
+                        code="invalid-environment",
+                    )
+                    for message in env_errors
+                )
 
         # Raise error if any validation failed
         if errors:

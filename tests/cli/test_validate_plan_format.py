@@ -117,3 +117,72 @@ def test_text_format_reports_location(tmp_path, caplog):
     plan, result = _run(tmp_path, bad)
     assert result.exit_code == 1
     assert f"Error: {plan}:11: " in caplog.text
+
+
+def _diagnostics(tmp_path, text, *args):
+    _, result = _run(tmp_path, text, "--format", "json", *args)
+    return result, json.loads(result.output)["diagnostics"]
+
+
+TWO_STAGES = (
+    GOOD
+    + """\
+  - id: m
+    inputs: [counts, countz]
+    modules:
+      - {id: x, software_environment: hots, repository: {url: https://example.org/r, commit: abc}}
+    outputs:
+      - {id: res, path: r.json}
+"""
+)
+
+
+@pytest.mark.short
+class TestLocatedReferences:
+    def test_unknown_input_underlines_the_id(self, tmp_path):
+        _, diagnostics = _diagnostics(tmp_path, TWO_STAGES)
+        d = next(d for d in diagnostics if d["code"] == "unknown-input")
+        assert d["path"] == "stages[1].inputs[1]"
+        assert d["range"] == {
+            "line": 15,
+            "column": 22,
+            "end_line": 15,
+            "end_column": 28,
+        }
+        assert d["suggestion"] == "counts"
+
+    def test_unknown_environment_underlines_the_value(self, tmp_path):
+        _, diagnostics = _diagnostics(tmp_path, TWO_STAGES)
+        d = next(d for d in diagnostics if d["code"] == "unknown-environment")
+        assert d["path"] == "stages[1].modules[0].software_environment"
+        assert d["range"]["line"] == 17
+        assert d["range"]["end_column"] - d["range"]["column"] == len("hots")
+        assert d["suggestion"] == "host"
+
+    def test_benchmark_level_check_is_located(self, tmp_path):
+        bad = GOOD.replace("  - id: data\n", "  - id: data 1\n")
+        _, [d] = _diagnostics(tmp_path, bad)
+        assert (d["code"], d["path"]) == ("invalid-id", "stages[0].id")
+        assert d["range"]["line"] == 9
+
+    def test_duplicate_stage_points_at_the_second(self, tmp_path):
+        _, diagnostics = _diagnostics(tmp_path, GOOD + GOOD.split("stages:\n")[1])
+        d = next(d for d in diagnostics if d["code"] == "duplicate-id")
+        assert d["path"] == "stages[1].id"
+        assert d["range"]["line"] == 14
+
+    def test_environment_mapping_is_located_after_normalization(self, tmp_path):
+        conda = GOOD.replace("software_backend: host", "software_backend: conda")
+        _, [d] = _diagnostics(tmp_path, conda)
+        assert d["code"] == "invalid-environment"
+        assert d["path"] == "software_environments[0]"
+        assert d["range"]["line"] == 7
+
+    def test_strict_fails_on_warnings(self, tmp_path):
+        legacy = GOOD.replace(
+            "commit: abc}}", "commit: abc}, parameters: [{values: [--a, 1]}]}"
+        )
+        result, _ = _diagnostics(tmp_path, legacy)
+        assert result.exit_code == 0
+        result, _ = _diagnostics(tmp_path, legacy, "--strict")
+        assert result.exit_code == 1

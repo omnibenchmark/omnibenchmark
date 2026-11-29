@@ -1,12 +1,4 @@
-"""Structured diagnostics for plan files.
-
-A ``Diagnostic`` is one finding about a plan (an error or a warning), with an
-optional location in the YAML source. Locations are YAML paths such as
-``stages[2].modules[0].software_environment``; a ``SourceMap`` resolves them to
-line and column ranges recorded while loading the file.
-
-Pure data: no file system access, no output formatting beyond plain strings.
-"""
+"""Diagnostics for plan files, located by YAML path (``stages[2].modules[0]``)."""
 
 from __future__ import annotations
 
@@ -38,8 +30,7 @@ class Span:
         if end is None:
             return span
         end_line, end_column = end.line + 1, end.column + 1
-        # Block collections end at column 0 of the line after their last
-        # entry; clamp to the line itself so the range stays on its content.
+        # Block scalars end at column 0 of the next line.
         if end.column == 0 and end_line > span.line:
             end_line, end_column = end_line - 1, None
         return cls(span.line, span.column, end_line, end_column)
@@ -79,11 +70,7 @@ class Diagnostic:
         }
 
     def format_gcc(self) -> str:
-        """``file:line:col: severity: message``, on a single line.
-
-        Diagnostics without a location point at 1:1 so that line-oriented
-        tools (problem matchers, errorformat) still pick them up.
-        """
+        """``file:line:col: severity: message``; unlocated ones point at 1:1."""
         line, column = (self.span.line, self.span.column) if self.span else (1, 1)
         message = " ".join(self.message.split())
         return (
@@ -117,15 +104,17 @@ def parent_path(path: str) -> Optional[str]:
 
 
 class SourceMap:
-    """YAML path -> source span, as recorded while composing the document.
+    """YAML path -> source span. A mapping entry spans its key and value."""
 
-    A mapping entry's span runs from its key to the end of its value, so a
-    diagnostic about ``modules`` underlines ``modules: ...``, not just the
-    list below it. The root document is the empty path.
-    """
-
-    def __init__(self, spans: Optional[Dict[str, Span]] = None) -> None:
+    def __init__(
+        self,
+        spans: Optional[Dict[str, Span]] = None,
+        scalars: Optional[Dict[str, Tuple[str, Span]]] = None,
+        keys: Optional[Dict[str, str]] = None,
+    ) -> None:
         self.spans: Dict[str, Span] = dict(spans or {})
+        self.scalars: Dict[str, Tuple[str, Span]] = dict(scalars or {})
+        self.keys: Dict[str, str] = dict(keys or {})
 
     def __contains__(self, path: str) -> bool:
         return path in self.spans
@@ -134,11 +123,7 @@ class SourceMap:
         return self.spans.get(path)
 
     def lookup(self, path: str) -> Tuple[Optional[str], Optional[Span]]:
-        """The span of ``path``, or of its nearest recorded ancestor.
-
-        Returns the path that matched, so callers can tell an exact hit from
-        a fallback (a missing key is reported on the mapping that lacks it).
-        """
+        """The span of ``path`` or of its nearest recorded ancestor."""
         current: Optional[str] = path
         while current is not None:
             if current in self.spans:
@@ -146,19 +131,38 @@ class SourceMap:
             current = parent_path(current)
         return None, None
 
+    def find(self, path: str, token: str) -> Tuple[Optional[str], Optional[Span]]:
+        """The first scalar, then key, equal to ``token`` at or below ``path``."""
+        for candidate, (text, span) in self.scalars.items():
+            if text == token and _within(candidate, path):
+                return candidate, span
+        for candidate, key in self.keys.items():
+            if key == token and _within(candidate, path):
+                return candidate, self.spans[candidate]
+        return self.lookup(path)
+
+    def alias(self, path: str, source: str) -> None:
+        """Resolve ``path`` and below like ``source``, for data reshaped before validation."""
+        for table in (self.spans, self.scalars, self.keys):
+            for candidate in list(table):
+                if _within(candidate, source):
+                    aliased = path + candidate[len(source) :]
+                    table.setdefault(aliased, table[candidate])  # type: ignore[arg-type]
+
     def line_map(self) -> Dict[str, int]:
-        """Path -> start line, the older shape still used by error messages."""
+        """Path -> start line."""
         return {path: span.line for path, span in self.spans.items()}
 
     @classmethod
     def from_node(cls, root: Optional[yaml.Node]) -> SourceMap:
         spans: Dict[str, Span] = {}
+        scalars: Dict[str, Tuple[str, Span]] = {}
+        keys: Dict[str, str] = {}
         if root is None:
             return cls(spans)
 
         def end_mark(node: yaml.Node) -> yaml.Mark:
-            # A block collection ends where the next token starts, possibly
-            # lines further down; its last value is where its text ends.
+            # A block collection's end mark is the start of the next token.
             if (
                 isinstance(node, (yaml.MappingNode, yaml.SequenceNode))
                 and not node.flow_style
@@ -169,13 +173,19 @@ class SourceMap:
             return node.end_mark
 
         def visit(node: yaml.Node, path: str) -> None:
-            if isinstance(node, yaml.MappingNode):
+            if isinstance(node, yaml.ScalarNode):
+                scalars[path] = (
+                    str(node.value),
+                    Span.from_marks(node.start_mark, node.end_mark),
+                )
+            elif isinstance(node, yaml.MappingNode):
                 for key_node, value_node in node.value:
                     key = str(key_node.value)
                     child = f"{path}.{key}" if path else key
                     spans[child] = Span.from_marks(
                         key_node.start_mark, end_mark(value_node)
                     )
+                    keys[child] = key
                     visit(value_node, child)
             elif isinstance(node, yaml.SequenceNode):
                 for index, item in enumerate(node.value):
@@ -185,17 +195,115 @@ class SourceMap:
 
         spans[""] = Span.from_marks(root.start_mark, end_mark(root))
         visit(root, "")
-        return cls(spans)
+        return cls(spans, scalars, keys)
+
+
+def _within(candidate: str, path: str) -> bool:
+    """Whether ``candidate`` is ``path`` or below it."""
+    if not path or candidate == path:
+        return True
+    return candidate.startswith(path) and candidate[len(path)] in ".["
+
+
+class Located:
+    """A YAML path (relative to the raising validator) and the value it is about."""
+
+    path: Optional[str] = None
+    token: Optional[str] = None
+    code: str = "invalid"
+    suggestion: Optional[str] = None
+
+    def _locate(
+        self,
+        path: Optional[str],
+        token: Optional[str],
+        code: str,
+        suggestion: Optional[str],
+    ) -> None:
+        self.path, self.token, self.code, self.suggestion = (
+            path,
+            token,
+            code,
+            suggestion,
+        )
+
+
+class PlanError(Located, ValueError):
+    """A located ``ValueError``; pydantic keeps it in the error's context."""
+
+    def __init__(
+        self,
+        message: str,
+        path: Optional[str] = None,
+        *,
+        token: Optional[str] = None,
+        code: str = "invalid",
+        suggestion: Optional[str] = None,
+    ) -> None:
+        super().__init__(message)
+        self._locate(path, token, code, suggestion)
+
+
+class Finding(Located, str):
+    """A located error message, still a ``str``."""
+
+    def __new__(
+        cls,
+        message: str,
+        path: Optional[str] = None,
+        *,
+        token: Optional[str] = None,
+        code: str = "invalid",
+        suggestion: Optional[str] = None,
+    ) -> Finding:
+        finding = str.__new__(cls, message)
+        finding._locate(path, token, code, suggestion)
+        return finding
+
+
+def join_path(base: str, path: Optional[str]) -> str:
+    if not path:
+        return base
+    if not base:
+        return path
+    return f"{base}{path}" if path.startswith("[") else f"{base}.{path}"
+
+
+def locate(
+    message: Any,
+    source_map: Optional[SourceMap],
+    file: Optional[Path],
+    base: str = "",
+    severity: Severity = Severity.ERROR,
+) -> Diagnostic:
+    """A diagnostic for a str, ``Finding`` or ``PlanError``."""
+    where = message if isinstance(message, Located) else None
+    path = join_path(base, where.path if where else None) or None
+    span = None
+    if source_map is not None and path is not None:
+        if where is not None and where.token is not None:
+            path, span = source_map.find(path, where.token)
+            if not path:
+                span = None
+        else:
+            matched, span = source_map.lookup(path)
+            if not matched:
+                span = None
+    return Diagnostic(
+        severity=severity,
+        message=str(message),
+        code=where.code if where else "invalid",
+        path=path,
+        file=file,
+        span=span,
+        suggestion=where.suggestion if where else None,
+    )
 
 
 def load_yaml_with_source_map(
     content: str, name: Optional[str] = None
 ) -> Tuple[Any, SourceMap]:
-    """Parse one YAML document and record where each path comes from.
-
-    ``name`` is shown in YAML syntax errors (instead of ``<unicode string>``).
-    Raises ``yaml.YAMLError`` on invalid YAML.
-    """
+    """Parse one YAML document and its source map; ``name`` labels syntax errors."""
     loader = yaml.SafeLoader(content)
     if name:
         loader.name = name

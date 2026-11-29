@@ -286,13 +286,16 @@ ob validate plan benchmark.yaml --format json   # findings with ranges and codes
 Each finding is one line in `gcc` format, which most editors read without
 a plugin: VS Code problem matchers, Vim's `errorformat`, Sublime's
 `file_regex`, Emacs `compilation-mode`. Findings with no known location point
-at `1:1`. The exit code is 1 when there is an error; warnings alone exit 0.
+at `1:1`. The exit code is 1 when there is an error; warnings alone exit 0,
+or 1 with `--strict`.
 
 The `json` output is `{"version": 1, "diagnostics": [...]}`. Each diagnostic
 has `severity`, `code`, `message`, `path` (the YAML path, e.g.
 `stages[1].modules[0].software_environment`), `file`, `range` (1-based
 `line`, `column`, `end_line`, `end_column`, end exclusive, or `null`) and
-`suggestion`.
+`suggestion`, the closest valid id when one is close. `code` names the kind
+of finding, e.g. `unknown-input`, `unknown-environment`, `unknown-stage`,
+`missing-field`, `requires-api-version`, `yaml-syntax`.
 
 ## Set the default author for new benchmarks and modules
 

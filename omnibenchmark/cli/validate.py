@@ -61,8 +61,11 @@ def validate(ctx):
         "and codes."
     ),
 )
+@click.option(
+    "--strict", is_flag=True, default=False, help="Exit with 1 on warnings too."
+)
 @click.pass_context
-def validate_plan(ctx, benchmark: str, output_format: str):
+def validate_plan(ctx, benchmark: str, output_format: str, strict: bool):
     """Validate benchmark YAML plan structure.
 
     Checks:
@@ -72,7 +75,7 @@ def validate_plan(ctx, benchmark: str, output_format: str):
     - References between stages/modules are valid
     - Software environment backends are properly configured
 
-    Exits with 1 when any error is found; warnings alone exit with 0.
+    Exits with 1 when any error is found, or any warning with --strict.
     """
     from omnibenchmark.core.lint import lint_plan
 
@@ -86,6 +89,7 @@ def validate_plan(ctx, benchmark: str, output_format: str):
 
     diagnostics = lint_plan(Path(benchmark))
     has_errors = any(d.is_error for d in diagnostics)
+    failed = has_errors or (strict and bool(diagnostics))
 
     if output_format == "json":
         click.echo(
@@ -111,7 +115,7 @@ def validate_plan(ctx, benchmark: str, output_format: str):
         if not has_errors:
             logger.info("✅ Benchmark YAML plan validation passed.")
 
-    if has_errors:
+    if failed:
         ctx.exit(1)
 
 
