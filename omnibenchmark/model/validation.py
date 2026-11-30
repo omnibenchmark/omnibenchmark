@@ -1,31 +1,25 @@
 """Validation logic for benchmark models."""
 
-import difflib
 import os
 from pathlib import Path
 from typing import Dict, List, TYPE_CHECKING, Any, Optional
 from urllib.parse import urlparse
 
-from .diagnostics import Diagnostic, Finding, Severity, Span
+from .diagnostics import (
+    Diagnostic,
+    Finding,
+    Severity,
+    Span,
+    closest,
+    did_you_mean,
+)
 
 if TYPE_CHECKING:
     from .benchmark import SoftwareEnvironment, SoftwareBackendEnum
 
 
-def _closest(word: Any, candidates: List[str]) -> Optional[str]:
-    """The candidate closest to ``word``, if any is close."""
-    close = difflib.get_close_matches(str(word), candidates, n=1)
-    return close[0] if close else None
-
-
 def _child(path: Optional[str], key: str) -> Optional[str]:
     return f"{path}.{key}" if path else None
-
-
-def _did_you_mean(word: str, candidates: List[str]) -> str:
-    """` (perhaps you meant 'x'?)` for the closest candidate, or ''."""
-    close = _closest(word, candidates)
-    return f" (perhaps you meant '{close}'?)" if close else ""
 
 
 class ValidationError(Exception):
@@ -228,11 +222,11 @@ class BenchmarkValidator:
                             errors.append(
                                 Finding(
                                     f"Input with id '{input_id}' in stage '{stage.id}' is not valid"  # type: ignore
-                                    + _did_you_mean(input_id, output_ids),
+                                    + did_you_mean(input_id, output_ids),
                                     f"stages[{stage_idx}].inputs",
                                     token=input_id,
                                     code="unknown-input",
-                                    suggestion=_closest(input_id, output_ids),
+                                    suggestion=closest(input_id, output_ids),
                                 )
                             )
             for spec in stage.gather or []:
@@ -242,11 +236,11 @@ class BenchmarkValidator:
                         Finding(
                             f"Stage '{stage.id}' gathers from output id '{spec.from_}', "  # type: ignore
                             f"which no other stage produces"
-                            + _did_you_mean(spec.from_, output_ids),  # type: ignore
+                            + did_you_mean(spec.from_, output_ids),  # type: ignore
                             f"stages[{stage_idx}].gather",
                             token=spec.from_,  # type: ignore
                             code="unknown-output",
-                            suggestion=_closest(spec.from_, output_ids),  # type: ignore
+                            suggestion=closest(spec.from_, output_ids),  # type: ignore
                         )
                     )
 
@@ -552,7 +546,7 @@ class BenchmarkValidator:
                             f"stages[{stage_idx}].modules[{module_idx}].software_environment",
                             token=module.software_environment,  # type: ignore
                             code="unknown-environment",
-                            suggestion=_closest(
+                            suggestion=closest(
                                 module.software_environment,  # type: ignore
                                 sorted(env_ids),
                             ),
@@ -567,7 +561,7 @@ class BenchmarkValidator:
                     "validators.env",
                     token=validators.env,
                     code="unknown-environment",
-                    suggestion=_closest(validators.env, sorted(env_ids)),
+                    suggestion=closest(validators.env, sorted(env_ids)),
                 )
             )
 
@@ -600,7 +594,7 @@ class BenchmarkValidator:
                                 f"metric_collectors[{collector_idx}].inputs",
                                 token=input_id,
                                 code="unknown-input",
-                                suggestion=_closest(input_id, output_ids),  # type: ignore
+                                suggestion=closest(input_id, output_ids),  # type: ignore
                             )
                         )
 

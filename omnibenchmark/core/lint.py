@@ -1,5 +1,6 @@
 """Everything ``ob validate plan`` checks, as a list of diagnostics."""
 
+import dataclasses
 import logging
 import re
 import warnings
@@ -13,19 +14,23 @@ from pydantic import ValidationError as PydanticValidationError
 from omnibenchmark.core.validators import declared_validators, missing_scripts
 from omnibenchmark.logging import logger
 from omnibenchmark.model import Benchmark
+from omnibenchmark.model._unknown_keys import unknown_keys
 from omnibenchmark.model.diagnostics import (
     Diagnostic,
+    Located,
     Severity,
     SourceMap,
-    Span,
     from_yaml_error,
+    join_path,
+    load_yaml_with_source_map,
     locate,
+    parent_path,
+    warning_finding,
 )
 from omnibenchmark.model.validation import BenchmarkParseError, ValidationError
 
 _PACKAGE_DIR = Path(__file__).resolve().parents[1]
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
-_LINE_HINT = re.compile(r"\s*\(line (\d+)\)")
 
 
 class _Collect(logging.Handler):
@@ -51,34 +56,20 @@ def _captured_logger_warnings() -> Iterator[_Collect]:
 
 
 def _about_the_plan(w: warnings.WarningMessage) -> bool:
-    """FutureWarnings, or anything raised from ob's own files."""
-    if issubclass(w.category, FutureWarning):
+    """Located or FutureWarnings, or anything raised from ob's own files."""
+    if issubclass(w.category, FutureWarning) or warning_finding(w) is not None:
         return True
     return Path(w.filename).resolve().is_relative_to(_PACKAGE_DIR)
 
 
 def _warning(message: str, file: Path, code: str = "warning") -> Diagnostic:
-    """A warning, located when its text carries a line hint."""
-    span: Optional[Span] = None
+    """A warning that carries no location."""
     text = _ANSI.sub("", message).strip().removeprefix("[WARN]").strip()
-    # format_yaml_warning: "<file>:<line> (context)\n<message>"
-    header, _, body = text.partition("\n")
-    location = re.match(rf"{re.escape(str(file))}(?::(\d+))?\s*(.*)", header)
-    if body and location:
-        if location.group(1):
-            span = Span(line=int(location.group(1)))
-        context = location.group(2)
-        text = f"{body.strip()} {context}".strip()
-    hint = _LINE_HINT.search(text)
-    if hint:
-        span = span or Span(line=int(hint.group(1)))
-        text = _LINE_HINT.sub("", text, count=1)
     return Diagnostic(
         severity=Severity.WARNING,
         message=" ".join(text.split()),
         code=code,
         file=file,
-        span=span,
     )
 
 
@@ -91,8 +82,55 @@ def _errors(messages, file: Path, code: str = "invalid") -> List[Diagnostic]:
     ]
 
 
-def lint_plan(plan: Path) -> List[Diagnostic]:
-    """All diagnostics for the plan at ``plan``, in the order they were found."""
+def _with_unknown_keys(
+    diagnostics: List[Diagnostic], source_map: SourceMap, plan: Path
+) -> List[Diagnostic]:
+    """Add unknown keys; one that looks like a missing field joins its error."""
+    diagnostics = list(diagnostics)
+    for finding in unknown_keys(Benchmark, source_map):
+        unknown = locate(finding, source_map, plan, severity=Severity.WARNING)
+        index = None
+        if finding.suggestion:
+            intended = join_path(
+                parent_path(finding.path or "") or "", finding.suggestion
+            )
+            index = next(
+                (
+                    i
+                    for i, d in enumerate(diagnostics)
+                    if d.code == "missing-field" and d.path == intended
+                ),
+                None,
+            )
+        if index is None:
+            diagnostics.append(unknown)
+            continue
+        missing = diagnostics[index]
+        diagnostics[index] = dataclasses.replace(
+            missing,
+            message=f"{missing.message}; found "
+            f"'{source_map.keys.get(finding.path or '')}' (perhaps a typo?)",
+            path=unknown.path,
+            span=unknown.span,
+            suggestion=finding.suggestion,
+        )
+    return diagnostics
+
+
+def _source_map(plan: Path, content: Optional[str]) -> Optional[SourceMap]:
+    """The source map of a plan that failed to load, if it parses as YAML."""
+    try:
+        text = plan.read_text() if content is None else content
+        return load_yaml_with_source_map(text)[1]
+    except (OSError, yaml.YAMLError):
+        return None
+
+
+def lint_plan(plan: Path, content: Optional[str] = None) -> List[Diagnostic]:
+    """All diagnostics for the plan at ``plan``, in the order they were found.
+
+    With ``content``, that text is checked as if saved at ``plan``.
+    """
     diagnostics: List[Diagnostic] = []
     model: Optional[Benchmark] = None
     source_map: Optional[SourceMap] = None
@@ -103,7 +141,9 @@ def lint_plan(plan: Path) -> List[Diagnostic]:
     ):
         warnings.simplefilter("always")
         try:
-            model, source_map = Benchmark.from_yaml_with_source_map(plan)
+            model, source_map = Benchmark.from_yaml_with_source_map(
+                plan, content=content
+            )
         except FileNotFoundError:
             diagnostics += _errors("Benchmark YAML file not found.", plan, "io")
         except yaml.YAMLError as e:
@@ -130,17 +170,31 @@ def lint_plan(plan: Path) -> List[Diagnostic]:
                     f"Validator script not found: {script}", plan, "missing-file"
                 )
 
-    found = [
-        _warning(
-            str(w.message),
-            plan,
-            "deprecated"
-            if issubclass(w.category, (FutureWarning, DeprecationWarning))
-            else "warning",
-        )
-        for w in caught
-        if _about_the_plan(w)
-    ] + [_warning(r.getMessage(), plan, "deprecated") for r in logged.records]
+    if source_map is None:
+        source_map = _source_map(plan, content)
+    if source_map is not None:
+        diagnostics = _with_unknown_keys(diagnostics, source_map, plan)
+
+    found: List[Diagnostic] = []
+    for w in caught:
+        if not _about_the_plan(w):
+            continue
+        finding = warning_finding(w)
+        if finding is not None:
+            found.append(locate(finding, source_map, plan, severity=Severity.WARNING))
+        else:
+            deprecated = issubclass(w.category, (FutureWarning, DeprecationWarning))
+            found.append(
+                _warning(
+                    str(w.message), plan, "deprecated" if deprecated else "warning"
+                )
+            )
+    for record in logged.records:
+        finding = getattr(record, "finding", None)
+        if isinstance(finding, Located):
+            found.append(locate(finding, source_map, plan, severity=Severity.WARNING))
+        else:
+            found.append(_warning(record.getMessage(), plan, "deprecated"))
     seen = set()
     for warning in found:
         key = (warning.message, warning.span)

@@ -375,7 +375,7 @@ class TestFormatWarningMessage:
 
     def test_format_string_version_warning(self):
         """Test formatting of string version warning message."""
-        message = "Field 'version' should be a string (line 5). Found int value: 1."
+        message = "Field 'version' should be a string. Found int value: 1."
 
         result = _format_warning_message(message)
 
@@ -385,22 +385,13 @@ class TestFormatWarningMessage:
 
     def test_format_entries_deprecated_warning(self):
         """Test formatting of deprecated entries field warning."""
-        message = "Using 'entries' field in inputs is deprecated (line 10). Please use simple list."
-
-        result = _format_warning_message(message)
-
-        assert "Use simple list format for inputs" in result
-        assert "[WARN]" in result
-
-    def test_format_values_parameter_warning(self):
-        """Test formatting of deprecated values parameter warning."""
         message = (
-            "The 'values' parameter format is deprecated (line 15). Use dict format."
+            "Using 'entries' field in inputs is deprecated. Please use simple list."
         )
 
         result = _format_warning_message(message)
 
-        assert "Use dict format for parameters" in result
+        assert "Use simple list format for inputs" in result
         assert "[WARN]" in result
 
     def test_format_generic_warning(self):
@@ -413,10 +404,10 @@ class TestFormatWarningMessage:
         assert "[WARN]" in result
 
     def test_format_warning_with_line_number(self):
-        """Test that line numbers are extracted and displayed."""
-        message = "Field 'version' should be a string (line 42). Found int value: 123."
+        """Test that the given line number is displayed."""
+        message = "Field 'version' should be a string. Found int value: 123."
 
-        result = _format_warning_message(message)
+        result = _format_warning_message(message, 42)
 
         assert "line 42:" in result
         assert "[WARN]" in result

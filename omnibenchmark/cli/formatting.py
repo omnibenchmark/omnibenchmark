@@ -123,3 +123,33 @@ def pretty_print_parse_error(error: BenchmarkParseError) -> str:
         message_parts.append("\n" + "\n".join(context_parts))
 
     return "".join(message_parts)
+
+
+def show_plan_warnings() -> None:
+    """Print warnings about the plan as ``WARN: line N: message``."""
+    import warnings
+
+    import click
+
+    from omnibenchmark.model.diagnostics import PlanWarning, warning_finding
+
+    default = warnings.showwarning
+    if getattr(default, "shows_plan_warnings", False):
+        return
+
+    def show(message, category, filename, lineno, file=None, line=None) -> None:
+        finding = warning_finding(
+            warnings.WarningMessage(message, category, filename, lineno)
+        )
+        if finding is None and not issubclass(category, PlanWarning):
+            default(message, category, filename, lineno, file, line)
+            return
+        where = f" line {finding.span.line}:" if finding and finding.span else ""
+        click.echo(
+            click.style("WARN", fg="yellow", bold=True)
+            + click.style(f":{where} {message}", fg="yellow"),
+            err=True,
+        )
+
+    show.shows_plan_warnings = True  # type: ignore[attr-defined]
+    warnings.showwarning = show

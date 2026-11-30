@@ -7,6 +7,11 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 - feat: `ob validate plan --format gcc|json` reports every finding with its location, code and suggested fix, for editors and CI (#439)
 - feat: `ob validate plan --strict` fails on warnings (#439)
+- feat: `ob validate plan` warns about keys no field reads, such as `inptus:` (#439)
+- feat: `ob validate plan --ignore CODE` / `--select CODE` filter findings by code; `--ignore missing-file` skips the file system checks (#439)
+- feat: `ob validate plan --stdin-filename PATH` checks a plan read from stdin as if saved at PATH (#439)
+- fix: deprecation warnings from the plan point at the line that causes them (#439)
+- fix: the inconsistent parameter keys warning is a regular warning, so `ob validate plan` reports it, and the legacy `values:` warning shows the mapping to write (#439)
 - fix: plan errors point at the right line for one-line entries, and plans given as text are located too (#439)
 
 ## [0.8.0](https://github.com/omnibenchmark/omnibenchmark/releases/tag/v0.8.0) (Nov 26th 2026)

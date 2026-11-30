@@ -1,10 +1,17 @@
 """Diagnostics and source locations for plan files."""
 
+import re
+from pathlib import Path
+
 import pytest
 import yaml
 
+import omnibenchmark
+
+from omnibenchmark.model._unknown_keys import unknown_keys
 from omnibenchmark.model.benchmark import Benchmark
 from omnibenchmark.model.diagnostics import (
+    CODES,
     Diagnostic,
     Severity,
     Span,
@@ -178,3 +185,74 @@ class TestFind:
         _, source_map = load_yaml_with_source_map("envs:\n  py: {conda: e.yml}\n")
         source_map.alias("envs[0]", "envs.py")
         assert source_map.get("envs[0].conda") == source_map.get("envs.py.conda")
+
+    def test_nth_occurrence(self):
+        _, source_map = load_yaml_with_source_map("a: [x, y, x]\n")
+        assert source_map.find("", "x", nth=1)[0] == "a[2]"
+        assert source_map.find("", "x", nth=2)[0] == ""
+
+
+@pytest.mark.short
+class TestUnknownKeys:
+    def _findings(self, text):
+        _, source_map = Benchmark.from_yaml_with_source_map(text)
+        return unknown_keys(Benchmark, source_map)
+
+    def test_misspelled_key_with_suggestion(self):
+        [finding] = self._findings(
+            PLAN.replace("    outputs:", "    inptus: [x]\n    outputs:")
+        )
+        assert finding.path == "stages[0].inptus"
+        assert (finding.code, finding.suggestion) == ("unknown-key", "inputs")
+
+    def test_parameters_take_any_key(self):
+        free = PLAN.replace("commit: abc}}", "commit: abc}, parameters: [{k: 1}]}")
+        assert self._findings(free) == []
+
+    def test_plan_that_does_not_validate(self):
+        bad = PLAN.replace('version: "1.0"\n', 'verison: "1.0"\n')
+        _, source_map = load_yaml_with_source_map(bad)
+        [finding] = unknown_keys(Benchmark, source_map)
+        assert (finding.path, finding.suggestion) == ("verison", "version")
+
+    def test_single_mapping_for_a_list_of_models(self):
+        _, source_map = load_yaml_with_source_map(
+            PLAN + "  - id: g\n    gather: {from: counts, grup_by: data}\n"
+        )
+        [finding] = unknown_keys(Benchmark, source_map)
+        assert finding.path == "stages[1].gather.grup_by"
+
+    def test_environment_mapping_is_checked_after_normalization(self):
+        [finding] = self._findings(PLAN.replace("{description: h}", "{descr: h}"))
+        assert finding.path == "software_environments[0].descr"
+
+
+def test_every_code_is_documented():
+    source = Path(omnibenchmark.__file__).parent
+    used = {
+        code
+        for path in source.rglob("*.py")
+        for code in re.findall(r'code="([a-z-]+)"', path.read_text())
+    }
+    assert used <= CODES.keys()
+
+
+@pytest.mark.short
+def test_warnings_from_the_model_carry_their_span():
+    from omnibenchmark.model.diagnostics import warning_finding
+
+    slashes = PLAN.replace('"{module.id}.json"', "a/b.json") + (
+        "  - id: other\n    modules:\n"
+        "      - {id: o, software_environment: host, "
+        "repository: {url: https://example.org/r, commit: abc}}\n"
+        "    outputs:\n      - {id: more, path: a/b.json}\n"
+    )
+    with pytest.warns(FutureWarning, match="contains '/'") as caught:
+        Benchmark.from_yaml(slashes)
+    findings = [warning_finding(w) for w in caught]
+    assert [f.path for f in findings] == [
+        "stages[0].outputs[0].path",
+        "stages[1].outputs[0].path",
+    ]
+    assert [f.span.line for f in findings] == [18, 23]
+    assert "(line" not in str(findings[0])

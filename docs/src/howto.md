@@ -295,7 +295,34 @@ has `severity`, `code`, `message`, `path` (the YAML path, e.g.
 `line`, `column`, `end_line`, `end_column`, end exclusive, or `null`) and
 `suggestion`, the closest valid id when one is close. `code` names the kind
 of finding, e.g. `unknown-input`, `unknown-environment`, `unknown-stage`,
-`missing-field`, `requires-api-version`, `yaml-syntax`.
+`missing-field`, `requires-api-version`, `yaml-syntax`;
+`ob validate plan --help` lists them all.
+
+Keys that no field reads, such as `inptus:`, are `unknown-key` warnings
+(parameter keys are free-form and never reported). They are reported even
+when the plan fails to load; a misspelled required field, such as `idd:`,
+becomes part of its `missing-field` error.
+
+An editor can check an unsaved buffer by piping it in:
+
+```bash
+ob validate plan --format json --stdin-filename path/to/benchmark.yaml < buffer
+```
+
+Diagnostics then name that path, and environment files and validator scripts
+resolve against its directory. The file itself need not exist.
+
+`--ignore` drops findings by code and `--select` keeps only the given codes.
+Both take comma-separated codes or repeat:
+
+```bash
+# Check the plan before its environment files and validator scripts exist
+ob validate plan benchmark.yaml --ignore missing-file
+# Fail on warnings, except deprecations
+ob validate plan benchmark.yaml --strict --ignore deprecated
+# Only misspelled keys
+ob validate plan benchmark.yaml --select unknown-key
+```
 
 ## Set the default author for new benchmarks and modules
 

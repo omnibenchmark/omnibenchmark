@@ -2,12 +2,45 @@
 
 from __future__ import annotations
 
+import difflib
+import warnings
+from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 import yaml
+
+
+CODES: Dict[str, str] = {
+    "yaml-syntax": "the file is not valid YAML",
+    "io": "the plan file cannot be read",
+    "missing-field": "a required field is missing",
+    "invalid": "a value has the wrong type or form",
+    "invalid-id": "an id has characters outside letters, digits and _",
+    "invalid-path": "an output path is empty or absolute",
+    "invalid-environment": "an environment lacks a definition for the backend",
+    "duplicate-id": "a stage id is used twice",
+    "duplicate-label": "two stages provide the same label",
+    "reserved-label": "a provided label is reserved or a stage id",
+    "unknown-input": "an input names no output of an earlier stage",
+    "unknown-output": "a gather names no known output",
+    "unknown-environment": "a software_environment is not declared",
+    "unknown-stage": "group_by names no stage",
+    "unknown-label": "a module binds a label its stage does not provide",
+    "unknown-capture": "over names no foreach capture",
+    "unknown-key": "a key no field reads (warning)",
+    "unsatisfiable-exclude": "an exclude removes every combination",
+    "requires-api-version": "a feature needs a newer api_version",
+    "removed": "a field removed at this api_version",
+    "missing-file": "an environment file or validator script is missing",
+    "deprecated": "a deprecated form (warning)",
+    "inconsistent-parameters": "parameter items set different keys (warning)",
+    "warning": "any other warning",
+    "internal": "an unexpected error in ob itself",
+}
 
 
 class Severity(str, Enum):
@@ -131,14 +164,21 @@ class SourceMap:
             current = parent_path(current)
         return None, None
 
-    def find(self, path: str, token: str) -> Tuple[Optional[str], Optional[Span]]:
-        """The first scalar, then key, equal to ``token`` at or below ``path``."""
-        for candidate, (text, span) in self.scalars.items():
-            if text == token and _within(candidate, path):
-                return candidate, span
-        for candidate, key in self.keys.items():
-            if key == token and _within(candidate, path):
-                return candidate, self.spans[candidate]
+    def find(
+        self, path: str, token: str, nth: int = 0
+    ) -> Tuple[Optional[str], Optional[Span]]:
+        """The ``nth`` scalar, else key, equal to ``token`` at or below ``path``."""
+        matches = [
+            (candidate, span)
+            for candidate, (text, span) in self.scalars.items()
+            if text == token and _within(candidate, path)
+        ] or [
+            (candidate, self.spans[candidate])
+            for candidate, key in self.keys.items()
+            if key == token and _within(candidate, path)
+        ]
+        if nth < len(matches):
+            return matches[nth]
         return self.lookup(path)
 
     def alias(self, path: str, source: str) -> None:
@@ -205,6 +245,18 @@ def _within(candidate: str, path: str) -> bool:
     return candidate.startswith(path) and candidate[len(path)] in ".["
 
 
+def closest(word: Any, candidates: Iterable[str]) -> Optional[str]:
+    """The candidate closest to ``word``, if any is close."""
+    close = difflib.get_close_matches(str(word), list(candidates), n=1)
+    return close[0] if close else None
+
+
+def did_you_mean(word: Any, candidates: Iterable[str]) -> str:
+    """`` (perhaps you meant 'x'?)`` for the closest candidate, or ''."""
+    close = closest(word, candidates)
+    return f" (perhaps you meant '{close}'?)" if close else ""
+
+
 class Located:
     """A YAML path (relative to the raising validator) and the value it is about."""
 
@@ -212,6 +264,7 @@ class Located:
     token: Optional[str] = None
     code: str = "invalid"
     suggestion: Optional[str] = None
+    span: Optional[Span] = None
 
     def _locate(
         self,
@@ -226,6 +279,10 @@ class Located:
             code,
             suggestion,
         )
+
+
+class PlanWarning(UserWarning):
+    """A warning about the plan; its message is usually a ``Finding``."""
 
 
 class PlanError(Located, ValueError):
@@ -269,6 +326,24 @@ def join_path(base: str, path: Optional[str]) -> str:
     return f"{base}{path}" if path.startswith("[") else f"{base}.{path}"
 
 
+def resolve(
+    where: Located, source_map: SourceMap, base: str = "", nth: int = 0
+) -> Tuple[Optional[str], Optional[Span]]:
+    """The path and span ``where`` points at.
+
+    A token is searched for below the path, or in the whole document without
+    one; ``nth`` picks among equal tokens.
+    """
+    path = join_path(base, where.path) or None
+    if where.token is not None:
+        found, span = source_map.find(path or "", where.token, nth)
+        return (found, span) if found else (path, None)
+    if path is None:
+        return None, None
+    matched, span = source_map.lookup(path)
+    return path, span if matched else None
+
+
 def locate(
     message: Any,
     source_map: Optional[SourceMap],
@@ -277,27 +352,50 @@ def locate(
     severity: Severity = Severity.ERROR,
 ) -> Diagnostic:
     """A diagnostic for a str, ``Finding`` or ``PlanError``."""
-    where = message if isinstance(message, Located) else None
-    path = join_path(base, where.path if where else None) or None
-    span = None
-    if source_map is not None and path is not None:
-        if where is not None and where.token is not None:
-            path, span = source_map.find(path, where.token)
-            if not path:
-                span = None
-        else:
-            matched, span = source_map.lookup(path)
-            if not matched:
-                span = None
+    where = message if isinstance(message, Located) else Located()
+    if where.span is not None:
+        path, span = where.path, where.span
+    elif source_map is not None:
+        path, span = resolve(where, source_map, base)
+    else:
+        path, span = join_path(base, where.path) or None, None
     return Diagnostic(
         severity=severity,
         message=str(message),
-        code=where.code if where else "invalid",
+        code=where.code,
         path=path,
         file=file,
         span=span,
-        suggestion=where.suggestion if where else None,
+        suggestion=where.suggestion,
     )
+
+
+def warning_finding(warning: warnings.WarningMessage) -> Optional[Located]:
+    """The located message of a recorded warning, if it has one."""
+    args = getattr(warning.message, "args", ())
+    return args[0] if args and isinstance(args[0], Located) else None
+
+
+@contextmanager
+def located_warnings(source_map: SourceMap) -> Iterator[None]:
+    """Re-emit the warnings raised inside, each ``Finding`` resolved to its span."""
+    caught: List[warnings.WarningMessage] = []
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            yield
+    finally:
+        occurrences: Counter[Tuple[Optional[str], Optional[str]]] = Counter()
+        for w in caught:
+            where = warning_finding(w)
+            if where is not None:
+                key = (where.path, where.token)
+                where.path, where.span = resolve(
+                    where, source_map, nth=occurrences[key]
+                )
+                where.token = None
+                occurrences[key] += 1
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
 
 
 def load_yaml_with_source_map(

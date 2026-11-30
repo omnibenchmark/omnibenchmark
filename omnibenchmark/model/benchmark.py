@@ -2,11 +2,10 @@
 
 import os
 import re
-import sys
 import warnings
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
 
 from pydantic import (
     BaseModel,
@@ -25,17 +24,19 @@ from ._parsing import convert_pydantic_error_to_parse_error
 from .diagnostics import (
     Finding,
     PlanError,
+    PlanWarning,
     SourceMap,
+    closest,
+    did_you_mean,
     load_yaml_with_source_map,
     locate,
+    located_warnings,
 )
 from .params import Params
 from .validation import (
     BenchmarkParseError,
     BenchmarkValidator,
     ValidationError,
-    _closest,
-    _did_you_mean,
 )
 
 
@@ -287,7 +288,11 @@ class Storage(BaseModel):
             import warnings
 
             warnings.warn(
-                "Storage api 'MinIO' is deprecated. Use api: S3 with a custom endpoint instead.",
+                Finding(
+                    "Storage api 'MinIO' is deprecated. Use api: S3 with a custom endpoint instead.",
+                    "storage.api",
+                    code="deprecated",
+                ),
                 DeprecationWarning,
                 stacklevel=2,
             )
@@ -322,6 +327,8 @@ class Parameter(BaseModel):
     """
 
     id: str = Field(..., description="Parameter ID")
+    free_form_keys: ClassVar[bool] = True
+
     values: Optional[List[str]] = Field(
         None, description="Parameter values as CLI args (legacy format)"
     )
@@ -556,9 +563,19 @@ class SoftwareEnvironmentReference(BaseModel):
     )
 
 
+def _legacy_values_message(values: List[str]) -> str:
+    """The deprecation for ``values: [--a, 1]``, with the dict form to write."""
+    pairs = list(zip(values[::2], values[1::2]))
+    if len(values) % 2 == 0 and all(k.startswith("--") for k, _ in pairs):
+        written = ", ".join(f"{k[2:]}: {v}" for k, v in pairs)
+        instead = f"write `{{{written}}}` instead"
+    else:
+        instead = "write the parameters as a mapping instead"
+    return f"`values: [{', '.join(values)}]` is deprecated; {instead}."
+
+
 def _warn_if_disjoint_parameter_keys(
-    parameters: Optional[List["Parameter"]],
-    line_map: Optional[Dict[str, int]] = None,
+    parameters: Optional[List["Parameter"]], where: Optional[str] = None
 ) -> None:
     """Warn when parameter list items don't all share the same key set.
 
@@ -577,40 +594,26 @@ def _warn_if_disjoint_parameter_keys(
     if parameters is None or len(parameters) < 2:
         return
 
-    param_items = [p for p in parameters if p.params is not None]
-    if len(param_items) < 2:
-        return
-
-    key_sets = [frozenset(p.params.keys()) for p in param_items if p.params is not None]
-
-    if len(set(key_sets)) == 1:
+    key_sets = [frozenset(p.params) for p in parameters if p.params is not None]
+    if len(key_sets) < 2 or len(set(key_sets)) == 1:
         return
 
     per_item = [sorted(ks) for ks in key_sets]
-    all_keys = sorted(set().union(*key_sets))
-
-    line_hint = ""
-    if line_map:
-        for key in line_map:
-            if "parameters[0]" in key:
-                line_hint = f" (line {line_map[key]})"
-                break
-
-    YELLOW = "\033[33m"
-    BOLD = "\033[1m"
-    RESET = "\033[0m"
-    indent = "      "
-    sys.stderr.write(
-        f"{BOLD}{YELLOW}WARN{RESET}{YELLOW}: parameter list has {len(param_items)} items "
-        f"with inconsistent keys {per_item}{line_hint}.\n"
-        f"{indent}Each item should have the same set of keys (a grid of values).\n"
-        f"{indent}Did you mean to combine them under one item?\n"
-        f"{indent}  Use:  - {' / '.join(all_keys)}: ...\n"
-        f"{indent}  Instead of separate '- ' entries.{RESET}\n"
+    combined = ", ".join(f"{k}: ..." for k in sorted(set().union(*key_sets)))
+    warnings.warn(
+        Finding(
+            f"Parameter list has {len(key_sets)} items with inconsistent keys "
+            f"{per_item}. Each item should set the same keys (a grid of "
+            f"values). Did you mean one item, `- {{{combined}}}`?",
+            where,
+            code="inconsistent-parameters",
+        ),
+        PlanWarning,
+        stacklevel=2,
     )
 
 
-def _warn_if_deprecated_dataset_var(path: str) -> None:
+def _warn_if_deprecated_dataset_var(path: str, where: Optional[str] = None) -> None:
     """Warn when an output path still templates on the legacy ``{dataset}``.
 
     ``{dataset}`` resolves to the *first stage's* module id, which couples every
@@ -621,11 +624,15 @@ def _warn_if_deprecated_dataset_var(path: str) -> None:
     if "{dataset}" not in path:
         return
     warnings.warn(
-        f"Output path '{path}' uses the deprecated '{{dataset}}' template "
-        f"variable. It resolves to the first stage's module id, so it is a "
-        f"constant whenever that stage dispatches datasets by parameter. Prefer "
-        f"'{{module.id}}' (this module's own id), or '{{params.KEY}}' to name "
-        f"outputs after a parameter.",
+        Finding(
+            f"Output path '{path}' uses the deprecated '{{dataset}}' template "
+            f"variable. It resolves to the first stage's module id, so it is a "
+            f"constant whenever that stage dispatches datasets by parameter. Prefer "
+            f"'{{module.id}}' (this module's own id), or '{{params.KEY}}' to name "
+            f"outputs after a parameter.",
+            where,
+            code="deprecated",
+        ),
         FutureWarning,
         stacklevel=3,
     )
@@ -690,15 +697,6 @@ class Module(DescribableEntity, SoftwareEnvironmentReference):
         ),
     )
 
-    @field_validator("parameters")
-    @classmethod
-    def warn_disjoint_parameter_keys(
-        cls, v: Optional[List[Parameter]], info
-    ) -> Optional[List[Parameter]]:
-        line_map = info.context.get("line_map") if info.context else None
-        _warn_if_disjoint_parameter_keys(v, line_map)
-        return v
-
     def has_environment_reference(self, env_id: Optional[str] = None) -> bool:
         """Check if module has a software environment reference."""
         if env_id is None:
@@ -721,15 +719,6 @@ class MetricCollector(DescribableEntity, SoftwareEnvironmentReference):
     resources: Optional[Resources] = Field(
         None, description="Resource requirements for this collector"
     )
-
-    @field_validator("parameters")
-    @classmethod
-    def warn_disjoint_parameter_keys(
-        cls, v: Optional[List[Parameter]], info
-    ) -> Optional[List[Parameter]]:
-        line_map = info.context.get("line_map") if info.context else None
-        _warn_if_disjoint_parameter_keys(v, line_map)
-        return v
 
     def has_environment_reference(self, env_id: Optional[str] = None) -> bool:
         """Check if metric collector has a software environment reference."""
@@ -850,20 +839,13 @@ class Stage(DescribableEntity):
             if output.foreach:
                 path = path.removeprefix(f"{{{output.foreach}}}/")
             if "/" in path:
-                # Try to get line number from context
-                line_info = ""
-                if info.context and "line_map" in info.context:
-                    line_map = info.context["line_map"]
-                    # Search for this specific output path
-                    search_pattern = f"outputs[{idx}].path"
-                    for key in line_map:
-                        if search_pattern in key and "stages[" in key:
-                            line_info = f" (line {line_map[key]})"
-                            break
-
                 warnings.warn(
-                    f"Output path '{output.path}' contains '/' {line_info}. "
-                    "Full paths are deprecated. Use simple filenames without '/' like 'file.txt' instead.",
+                    Finding(
+                        f"Output path '{output.path}' contains '/'. "
+                        "Full paths are deprecated. Use simple filenames without '/' like 'file.txt' instead.",
+                        token=output.path,
+                        code="deprecated",
+                    ),
                     FutureWarning,
                     stacklevel=2,
                 )
@@ -888,24 +870,16 @@ class Stage(DescribableEntity):
             if isinstance(item, dict) and "entries" in item:
                 import warnings
 
-                # Try to get line number from context
-                line_info = ""
-                if info.context and "line_map" in info.context:
-                    line_map = info.context["line_map"]
-                    # Search for any key containing inputs[idx].entries
-                    # We don't know the stage index, so we search through all keys
-                    search_pattern = f"inputs[{idx}].entries"
-                    for key in line_map:
-                        if search_pattern in key:
-                            line_info = f" (line {line_map[key]})"
-                            break
-
                 warnings.warn(
-                    f"Using 'entries' field in inputs is deprecated{line_info}. "
-                    "Please use a simple list of strings instead: "
-                    "inputs: ['data.matrix', 'data.true_labels'] instead of "
-                    "inputs: [{entries: ['data.matrix', 'data.true_labels']}]. "
-                    "Support for 'entries' will be removed in a future release.",
+                    Finding(
+                        "Using 'entries' field in inputs is deprecated. "
+                        "Please use a simple list of strings instead: "
+                        "inputs: ['data.matrix', 'data.true_labels'] instead of "
+                        "inputs: [{entries: ['data.matrix', 'data.true_labels']}]. "
+                        "Support for 'entries' will be removed in a future release.",
+                        token="entries",
+                        code="deprecated",
+                    ),
                     FutureWarning,
                     stacklevel=2,
                 )
@@ -978,18 +952,15 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         """Validate that version follows strict semantic versioning format."""
         # Handle numeric types with deprecation warning
         if isinstance(v, (int, float)):
-            # Try to get line number from context
-            line_info = ""
-            if info.context and "line_map" in info.context:
-                line_map = info.context["line_map"]
-                if "version" in line_map:
-                    line_info = f" (line {line_map['version']})"
-
             warnings.warn(
-                f"Field 'version' should be a string{line_info}. "
-                f"Found {type(v).__name__} value: {v}. "
-                f"This will not be valid in a future release. "
-                f"Please update your YAML file to use a quoted string.",
+                Finding(
+                    f"Field 'version' should be a string. "
+                    f"Found {type(v).__name__} value: {v}. "
+                    f"This will not be valid in a future release. "
+                    f"Please update your YAML file to use a quoted string.",
+                    "version",
+                    code="deprecated",
+                ),
                 FutureWarning,
                 stacklevel=4,
             )
@@ -1026,18 +997,15 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         if not isinstance(v, str):
             # Allow float/int for backwards compatibility but warn
             if isinstance(v, (float, int)):
-                # Try to get line number from context
-                line_info = ""
-                if info.context and "line_map" in info.context:
-                    line_map = info.context["line_map"]
-                    if "benchmark_yaml_spec" in line_map:
-                        line_info = f" (line {line_map['benchmark_yaml_spec']})"
-
                 warnings.warn(
-                    f"Field 'benchmark_yaml_spec' should be a string{line_info}. "
-                    f"Found {type(v).__name__} value: {v}. "
-                    f"This will not be valid in a future release. "
-                    f"Please update your YAML file to use a quoted string.",
+                    Finding(
+                        f"Field 'benchmark_yaml_spec' should be a string. "
+                        f"Found {type(v).__name__} value: {v}. "
+                        f"This will not be valid in a future release. "
+                        f"Please update your YAML file to use a quoted string.",
+                        "benchmark_yaml_spec",
+                        code="deprecated",
+                    ),
                     FutureWarning,
                     stacklevel=4,
                 )
@@ -1056,22 +1024,28 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
 
     @classmethod
     def from_yaml_with_source_map(
-        cls, path_or_content: Union[str, Path]
+        cls, path_or_content: Union[str, Path], *, content: Optional[str] = None
     ) -> "tuple[Benchmark, SourceMap]":
-        """``from_yaml``, also returning the source map."""
+        """``from_yaml``, also returning the source map.
+
+        With ``content``, ``path_or_content`` only names the file it came from.
+        """
         yaml_file_path = None
 
-        if isinstance(path_or_content, (str, Path)) and "\n" not in str(
+        if content is not None:
+            yaml_file_path = Path(path_or_content)
+        elif isinstance(path_or_content, (str, Path)) and "\n" not in str(
             path_or_content
         ):
             # Treat as file path
             yaml_file_path = Path(path_or_content)
-            data, source_map = load_yaml_with_source_map(
-                yaml_file_path.read_text(), name=str(yaml_file_path)
-            )
+            content = yaml_file_path.read_text()
         else:
             # Treat as YAML content string
-            data, source_map = load_yaml_with_source_map(str(path_or_content))
+            content = str(path_or_content)
+        data, source_map = load_yaml_with_source_map(
+            content, name=str(yaml_file_path) if yaml_file_path else None
+        )
         line_map = source_map.line_map()
 
         # An empty YAML document loads as None; every access below would then
@@ -1169,7 +1143,6 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                                     # Convert all parameter values to strings to handle mixed types (float, int, str)
                                     param["values"] = [str(v) for v in param["values"]]
 
-                                    # Emit structured warning with line context
                                     from omnibenchmark.formatting import (
                                         format_yaml_warning,
                                     )
@@ -1181,27 +1154,27 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                                     module_id = module.get(
                                         "id", f"<module index {module_idx}>"
                                     )
-
-                                    # Find line number for this parameter
-                                    param_line = None
-                                    if line_map:
-                                        possible_paths = [
-                                            f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}].values",
-                                            f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}]",
-                                        ]
-                                        for path in possible_paths:
-                                            if path in line_map:
-                                                param_line = line_map[path]
-                                                break
-
-                                    warning_msg = format_yaml_warning(
-                                        message="Use dict format instead",
-                                        yaml_file=yaml_file_path,
-                                        line_number=param_line,
-                                        stage_id=stage_id,
-                                        module_id=module_id,
+                                    where = f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}]"
+                                    message = _legacy_values_message(param["values"])
+                                    span = source_map.get(
+                                        f"{where}.values"
+                                    ) or source_map.get(where)
+                                    logger.warning(
+                                        format_yaml_warning(
+                                            message=message,
+                                            yaml_file=yaml_file_path,
+                                            line_number=span.line if span else None,
+                                            stage_id=stage_id,
+                                            module_id=module_id,
+                                        ),
+                                        extra={
+                                            "finding": Finding(
+                                                message,
+                                                f"{where}.values",
+                                                code="deprecated",
+                                            )
+                                        },
                                     )
-                                    logger.warning(warning_msg)
 
                                 if "id" not in param:
                                     # Generate a hash-based ID from the parameter
@@ -1299,8 +1272,8 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     )
 
         try:
-            # Pass line_map through validation context for better error messages
-            model = cls.model_validate(data, context={"line_map": line_map})
+            with located_warnings(source_map):
+                model = cls.model_validate(data)
             return model, source_map
         except ValidationError as e:
             e.diagnostics = [
@@ -1766,7 +1739,11 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             if self.api_version >= APIVersion.V0_8_0 or re.search(r"\s", entity.id):
                 raise PlanError(msg, path, code="invalid-id")
             warnings.warn(
-                f"{msg} This becomes an error at api_version 0.8.0.",
+                Finding(
+                    f"{msg} This becomes an error at api_version 0.8.0.",
+                    path,
+                    code="invalid-id",
+                ),
                 FutureWarning,
                 stacklevel=2,
             )
@@ -1828,7 +1805,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     f"capture; declared: {sorted(captures) or 'none'}.",
                     over,
                     code="unknown-capture",
-                    suggestion=_closest(stage.over, sorted(captures)),
+                    suggestion=closest(stage.over, sorted(captures)),
                 )
             if not stage.inputs:
                 raise PlanError(
@@ -1837,12 +1814,24 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     over,
                 )
 
+        for i, stage in enumerate(self.stages):
+            for j, module in enumerate(stage.modules):
+                _warn_if_disjoint_parameter_keys(
+                    module.parameters, f"stages[{i}].modules[{j}].parameters"
+                )
+        for k, collector in enumerate(self.metric_collectors or []):
+            _warn_if_disjoint_parameter_keys(
+                collector.parameters, f"metric_collectors[{k}].parameters"
+            )
+
         # Below 0.5 `--name` is the dataset id, so downstream modules write
         # `{dataset}`-named files and the template is still the right one.
         if self.api_version >= APIVersion.V0_5_0:
-            for stage in self.stages:
-                for output in stage.outputs or []:
-                    _warn_if_deprecated_dataset_var(output.path)
+            for i, stage in enumerate(self.stages):
+                for k, output in enumerate(stage.outputs or []):
+                    _warn_if_deprecated_dataset_var(
+                        output.path, f"stages[{i}].outputs[{k}].path"
+                    )
 
         # The runtime auto-populates `name` (current module id) and `dataset`
         # (root dataset identity) on every node; letting a stage advertise
@@ -1921,7 +1910,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                             f"stages[{i}].modules[{j}].provides",
                             token=label,
                             code="unknown-label",
-                            suggestion=_closest(label, sorted(declared)),
+                            suggestion=closest(label, sorted(declared)),
                         )
 
         # A `requires:` gate matches against the upstream lineage, so it needs
@@ -1973,12 +1962,12 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     raise PlanError(
                         f"Stage '{stage.id}' gathers with `group_by: "
                         f"{spec.group_by}`, which is not a known stage id"
-                        + _did_you_mean(spec.group_by, sorted(stage_ids))
+                        + did_you_mean(spec.group_by, sorted(stage_ids))
                         + ".",
                         f"stages[{i}].gather",
                         token=spec.group_by,
                         code="unknown-stage",
-                        suggestion=_closest(spec.group_by, sorted(stage_ids)),
+                        suggestion=closest(spec.group_by, sorted(stage_ids)),
                     )
                 if spec.group_by in _RESERVED_PROVIDES_LABELS:
                     raise PlanError(
@@ -2042,14 +2031,8 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # Validate software environment paths (if benchmark_dir provided)
         if self.software_backend != SoftwareBackendEnum.host:
             for env_idx, env in enumerate(self.software_environments):
-                env_errors = self._validate_environment_path(env, benchmark_dir)
                 errors.extend(
-                    Finding(
-                        message,
-                        f"software_environments[{env_idx}]",
-                        code="invalid-environment",
-                    )
-                    for message in env_errors
+                    self._validate_environment_path(env, env_idx, benchmark_dir)
                 )
 
         # Raise error if any validation failed
@@ -2057,8 +2040,8 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             raise ValidationError(errors)
 
     def _validate_environment_path(
-        self, env: SoftwareEnvironment, benchmark_dir: Path
-    ) -> List[str]:
+        self, env: SoftwareEnvironment, env_idx: int, benchmark_dir: Path
+    ) -> List[Finding]:
         """Validate software environment path based on backend.
 
         ARCHITECTURAL WARNING: This method performs system-specific validation
@@ -2068,7 +2051,14 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         to BenchmarkExecution or a separate validation layer. The model should
         only validate data structure and logical consistency, not system state.
         """
-        errors: List[str] = []
+        errors: List[Finding] = []
+        env_path_key = f"software_environments[{env_idx}]"
+
+        def invalid(message: str) -> Finding:
+            return Finding(message, env_path_key, code="invalid-environment")
+
+        def missing(message: str, field: str) -> Finding:
+            return Finding(message, f"{env_path_key}.{field}", code="missing-file")
 
         # Get the appropriate environment configuration
         if self.software_backend == SoftwareBackendEnum.envmodules:
@@ -2076,7 +2066,9 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             # We don't try to load it during validation - that happens at runtime
             if not env.envmodule:
                 errors.append(
-                    f"Software environment with id '{env.id}' does not have a valid backend definition for: '{self.software_backend.value}'. The 'envmodule' field must be specified."
+                    invalid(
+                        f"Software environment with id '{env.id}' does not have a valid backend definition for: '{self.software_backend.value}'. The 'envmodule' field must be specified."
+                    )
                 )
 
         elif self.software_backend in [
@@ -2086,8 +2078,10 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         ]:
             # Get the environment path based on backend
             env_path = None
+            field = "apptainer"
             if self.software_backend == SoftwareBackendEnum.conda:
                 env_path = env.conda
+                field = "conda"
             elif self.software_backend in [
                 SoftwareBackendEnum.docker,
                 SoftwareBackendEnum.apptainer,
@@ -2096,7 +2090,9 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
 
             if not env_path:
                 errors.append(
-                    f"Software environment with id '{env.id}' does not have a valid backend definition for: '{self.software_backend.value}'."
+                    invalid(
+                        f"Software environment with id '{env.id}' does not have a valid backend definition for: '{self.software_backend.value}'."
+                    )
                 )
             elif not _is_environment_url(env_path) and not Path(env_path).is_absolute():
                 # TODO: ARCHITECTURAL ISSUE - File system checks do not belong in abstract model
@@ -2106,7 +2102,10 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 full_path = benchmark_dir / env_path
                 if not full_path.exists():
                     errors.append(
-                        f"Software environment path for '{self.software_backend.value}' does not exist: '{full_path}'."
+                        missing(
+                            f"Software environment path for '{self.software_backend.value}' does not exist: '{full_path}'.",
+                            field,
+                        )
                     )
             elif not _is_environment_url(env_path) and Path(env_path).is_absolute():
                 # TODO: ARCHITECTURAL ISSUE - File system checks do not belong in abstract model
@@ -2115,7 +2114,10 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 # Absolute path - check directly
                 if not Path(env_path).exists():
                     errors.append(
-                        f"Software environment path for '{self.software_backend.value}' does not exist: '{env_path}'."
+                        missing(
+                            f"Software environment path for '{self.software_backend.value}' does not exist: '{env_path}'.",
+                            field,
+                        )
                     )
 
         return errors

@@ -83,6 +83,8 @@ class TestJson:
         [d] = json.loads(result.output)["diagnostics"]
         assert (d["severity"], d["code"]) == ("warning", "deprecated")
         assert "{dataset}" in d["message"]
+        assert d["path"] == "stages[0].outputs[0].path"
+        assert d["range"]["line"] == 13
 
     def test_logged_warning_keeps_its_line(self, tmp_path):
         legacy = GOOD.replace(
@@ -92,7 +94,10 @@ class TestJson:
         _, result = _run(tmp_path, legacy, "--format", "json")
         [d] = json.loads(result.output)["diagnostics"]
         assert d["severity"] == "warning"
-        assert d["message"].startswith("Use dict format instead")
+        assert (
+            d["message"] == "`values: [--a, 1]` is deprecated; write `{a: 1}` instead."
+        )
+        assert d["path"] == "stages[0].modules[0].parameters[0].values"
         assert d["range"]["line"] == 11
 
 
@@ -186,3 +191,133 @@ class TestLocatedReferences:
         assert result.exit_code == 0
         result, _ = _diagnostics(tmp_path, legacy, "--strict")
         assert result.exit_code == 1
+
+    def test_unknown_key_is_a_warning(self, tmp_path):
+        typo = GOOD.replace("    outputs:", "    inptus: [x]\n    outputs:")
+        result, [d] = _diagnostics(tmp_path, typo)
+        assert result.exit_code == 0
+        assert (d["severity"], d["code"]) == ("warning", "unknown-key")
+        assert d["range"]["line"] == 12
+        assert d["suggestion"] == "inputs"
+
+
+MISSING_ENV = GOOD.replace("software_backend: host", "software_backend: conda").replace(
+    "{description: h}", "{description: h, conda: envs/missing.yml}"
+)
+
+
+@pytest.mark.short
+class TestCodeFilters:
+    def test_missing_environment_file(self, tmp_path):
+        result, [d] = _diagnostics(tmp_path, MISSING_ENV)
+        assert result.exit_code == 1
+        assert (d["code"], d["path"]) == (
+            "missing-file",
+            "software_environments[0].conda",
+        )
+        assert d["range"]["line"] == 7
+
+    def test_ignore_skips_file_checks(self, tmp_path):
+        result, diagnostics = _diagnostics(
+            tmp_path, MISSING_ENV, "--ignore", "missing-file"
+        )
+        assert (result.exit_code, diagnostics) == (0, [])
+
+    def test_codes_are_comma_separated_or_repeated(self, tmp_path):
+        typo = MISSING_ENV.replace("    outputs:", "    inptus: [x]\n    outputs:")
+        _, both = _diagnostics(tmp_path, typo, "--ignore", "missing-file,unknown-key")
+        _, repeated = _diagnostics(
+            tmp_path, typo, "--ignore", "missing-file", "--ignore", "unknown-key"
+        )
+        assert both == repeated == []
+
+    def test_select_keeps_only_those_codes(self, tmp_path):
+        typo = MISSING_ENV.replace("    outputs:", "    inptus: [x]\n    outputs:")
+        result, [d] = _diagnostics(tmp_path, typo, "--select", "unknown-key")
+        assert d["code"] == "unknown-key"
+        assert result.exit_code == 0
+
+    def test_unknown_code_is_rejected(self, tmp_path):
+        _, result = _run(tmp_path, GOOD, "--ignore", "missng-file")
+        assert result.exit_code == 2
+        assert "unknown code(s) missng-file" in result.output
+
+    def test_typo_in_a_required_field_joins_its_error(self, tmp_path):
+        typo = GOOD.replace("{id: d,", "{idd: d,")
+        result, [d] = _diagnostics(tmp_path, typo)
+        assert result.exit_code == 1
+        assert d["code"] == "missing-field"
+        assert d["message"].endswith("found 'idd' (perhaps a typo?)")
+        assert (d["path"], d["suggestion"]) == ("stages[0].modules[0].idd", "id")
+
+    def test_unknown_keys_on_a_plan_that_fails(self, tmp_path):
+        bad = GOOD.replace('version: "1.0"\n', "").replace(
+            "    outputs:", "    inptus: [x]\n    outputs:"
+        )
+        _, diagnostics = _diagnostics(tmp_path, bad)
+        assert {d["code"] for d in diagnostics} == {"missing-field", "unknown-key"}
+
+    def test_inconsistent_parameters_are_located(self, tmp_path):
+        mixed = GOOD.replace(
+            "commit: abc}}", "commit: abc}, parameters: [{a: 1}, {b: 2}]}"
+        )
+        _, [d] = _diagnostics(tmp_path, mixed)
+        assert d["code"] == "inconsistent-parameters"
+        assert d["path"] == "stages[0].modules[0].parameters"
+        assert d["range"]["line"] == 11
+
+
+@pytest.mark.short
+class TestStdin:
+    def _invoke(self, text, *args):
+        return CliRunner().invoke(validate_plan, list(args), input=text)
+
+    def test_names_the_given_path(self, tmp_path):
+        plan = tmp_path / "unsaved.yaml"
+        bad = GOOD.replace("commit: abc}}", "commit: abc}, name: [1]}")
+        result = self._invoke(bad, "--format", "gcc", "--stdin-filename", str(plan))
+        assert result.exit_code == 1
+        assert result.output.startswith(f"{plan}:11:")
+        assert not plan.exists()
+
+    def test_files_resolve_next_to_the_path(self, tmp_path):
+        (tmp_path / "envs").mkdir()
+        (tmp_path / "envs" / "missing.yml").write_text("name: e\n")
+        args = ("--format", "json", "--stdin-filename")
+        found = self._invoke(MISSING_ENV, *args, str(tmp_path / "plan.yaml"))
+        elsewhere = self._invoke(MISSING_ENV, *args, str(tmp_path / "sub" / "p.yaml"))
+        assert json.loads(found.output)["diagnostics"] == []
+        [d] = json.loads(elsewhere.output)["diagnostics"]
+        assert d["code"] == "missing-file"
+
+    def test_not_with_a_file_argument(self, tmp_path):
+        result = self._invoke(GOOD, "x.yaml", "--stdin-filename", "y.yaml")
+        assert result.exit_code == 2
+        assert "not both" in result.output
+
+    def test_file_argument_must_exist(self, tmp_path):
+        result = self._invoke("", str(tmp_path / "nope.yaml"))
+        assert result.exit_code == 2
+        assert "does not exist" in result.output
+
+
+@pytest.mark.short
+def test_plan_warnings_print_as_warn_lines(capsys, monkeypatch):
+    import warnings
+
+    from omnibenchmark.cli.formatting import show_plan_warnings
+    from omnibenchmark.model.diagnostics import Finding, PlanWarning, Span
+
+    shown = []
+    monkeypatch.setattr(warnings, "showwarning", lambda *args, **kw: shown.append(args))
+    show_plan_warnings()
+    show_plan_warnings()
+    located = Finding("old form", "version")
+    located.span = Span(3)
+    warnings.showwarning("about the plan", PlanWarning, "f.py", 1)
+    warnings.showwarning(FutureWarning(located), FutureWarning, "f.py", 1)
+    warnings.showwarning("other", UserWarning, "f.py", 1)
+    err = capsys.readouterr().err
+    assert "WARN: about the plan" in err
+    assert "WARN: line 3: old form" in err
+    assert [args[0] for args in shown] == ["other"]
