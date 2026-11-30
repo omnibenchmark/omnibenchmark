@@ -9,7 +9,7 @@ Guidance for AI coding agents working on this repository.
 - **Docs**: https://docs.omnibenchmark.org
 - **Repo**: https://github.com/omnibenchmark/omnibenchmark
 - **License**: Apache 2.0
-- **Python**: `>=3.12, <3.14`
+- **Python**: `>=3.12, <3.16`
 
 ---
 

@@ -89,9 +89,13 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   test-python-versions:
-    name: Test Python 3.13
+    name: Test Python ${{ matrix.py }}
     runs-on: ubuntu-latest
     needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        py: ["313", "314", "315"]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -108,11 +112,11 @@ jobs:
           name: omnibenchmark-wheel
           path: dist/
 
-      - name: Run Python 3.13 tests with wheel
+      - name: Run Python ${{ matrix.py }} tests with wheel
         run: |
           WHEEL_FILE=$(ls dist/*.whl)
-          pixi run -e py313 pip install "$WHEEL_FILE[test]"
-          pixi run -e py313 test-py313
+          pixi run -e py${{ matrix.py }} pip install "$WHEEL_FILE[test]"
+          pixi run -e py${{ matrix.py }} test-py${{ matrix.py }}
 
   test-integration:
     name: Integration Tests
@@ -247,8 +251,7 @@ jobs:
           # Install miniconda for conda backend (Snakemake subprocess needs real conda)
           wget https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -O ~/miniconda.sh
           bash ~/miniconda.sh -b -p $HOME/miniconda
-          # Miniconda 'latest' now ships Python 3.14 in base, which is outside the
-          # package's requires-python (>=3.12,<3.14). Pin base to a supported version.
+          # Pin base Python so a new Miniconda 'latest' does not change it under us.
           $HOME/miniconda/bin/conda install -n base -y "python=3.13"
           echo "$HOME/miniconda/bin" >> $GITHUB_PATH
           
@@ -333,8 +336,7 @@ jobs:
       - name: Install micromamba
         run: |
           pixi add micromamba
-          # Pin base to a supported Python (requires-python is >=3.12,<3.14);
-          # the default base env may otherwise provision Python 3.14.
+          # Pin base Python; the default base env tracks the newest release.
           pixi run micromamba install -n base -y "python=3.13"
 
       - name: Install wheel with micromamba
