@@ -307,7 +307,7 @@ both can pass these to `--ignore`.
 One run reports every rule the plan breaks. Rules that relate fields, such as
 an input naming an output, are checked once each field has a valid type.
 
-Keys that no field reads, such as `inptus:`, are `unknown-key` warnings
+Keys that no field reads, such as `inptus:`, are `unknown-key` errors
 (parameter keys are free-form and never reported). They are reported even
 when the plan fails to load; a misspelled required field, such as `idd:`,
 becomes part of its `missing-field` error.

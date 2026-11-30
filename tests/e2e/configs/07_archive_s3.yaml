@@ -45,8 +45,6 @@ stages:
           - evaluate: "200"
     outputs:
       - id: data.raw
-        description: "Raw data for archive testing"
-        format: json
         path: "{module.id}_data.json"
 
   - id: methods
@@ -87,6 +85,4 @@ stages:
       - data.raw
     outputs:
       - id: methods.result
-        description: "Method results for archive testing"
-        format: json
         path: "{dataset}_method.json"

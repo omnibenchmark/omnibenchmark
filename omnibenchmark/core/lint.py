@@ -88,7 +88,7 @@ def _with_unknown_keys(
     """Add unknown keys; one that looks like a missing field joins its error."""
     diagnostics = list(diagnostics)
     for finding in unknown_keys(Benchmark, source_map):
-        unknown = locate(finding, source_map, plan, severity=Severity.WARNING)
+        unknown = locate(finding, source_map, plan)
         index = None
         if finding.suggestion:
             intended = join_path(

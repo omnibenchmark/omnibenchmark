@@ -46,7 +46,7 @@ CODES: Dict[str, str] = {
     "unknown-stage": "group_by names no stage",
     "unknown-label": "a module binds a label its stage does not provide",
     "unknown-capture": "over names no foreach capture",
-    "unknown-key": "a key no field reads (warning)",
+    "unknown-key": "a key no field reads",
     "unsatisfiable-exclude": "an exclude removes every combination",
     "requires-api-version": "a feature needs a newer api_version",
     "removed": "a field removed at this api_version",

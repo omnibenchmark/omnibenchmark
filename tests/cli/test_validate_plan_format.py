@@ -232,11 +232,11 @@ class TestLocatedReferences:
         result, _ = _diagnostics(tmp_path, legacy, "--strict")
         assert result.exit_code == 1
 
-    def test_unknown_key_is_a_warning(self, tmp_path):
+    def test_unknown_key_is_an_error(self, tmp_path):
         typo = GOOD.replace("    outputs:", "    inptus: [x]\n    outputs:")
         result, [d] = _diagnostics(tmp_path, typo)
-        assert result.exit_code == 0
-        assert (d["severity"], d["code"]) == ("warning", "unknown-key")
+        assert result.exit_code == 1
+        assert (d["severity"], d["code"]) == ("error", "unknown-key")
         assert d["range"]["line"] == 12
         assert d["suggestion"] == "inputs"
 
@@ -275,7 +275,7 @@ class TestCodeFilters:
         typo = MISSING_ENV.replace("    outputs:", "    inptus: [x]\n    outputs:")
         result, [d] = _diagnostics(tmp_path, typo, "--select", "unknown-key")
         assert d["code"] == "unknown-key"
-        assert result.exit_code == 0
+        assert result.exit_code == 1
 
     def test_type_errors_and_rule_errors_have_their_own_code(self, tmp_path):
         bad = GOOD.replace("commit: abc}}", "commit: abc}, name: [1]}").replace(
