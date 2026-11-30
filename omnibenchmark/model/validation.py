@@ -64,8 +64,10 @@ class BenchmarkParseError(Exception):
         yaml_path: Optional[str] = None,
         span: Optional[Span] = None,
         diagnostics: Optional[List[Diagnostic]] = None,
+        code: str = "invalid-value",
     ):
         self.message = message
+        self.code = code
         self.yaml_path = yaml_path
         self.span = span
         self.diagnostics = diagnostics
@@ -89,6 +91,7 @@ class BenchmarkParseError(Exception):
             Diagnostic(
                 severity=Severity.ERROR,
                 message=self.message,
+                code=self.code,
                 path=self.yaml_path,
                 file=self.yaml_file,
                 span=span,

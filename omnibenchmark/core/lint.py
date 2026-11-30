@@ -73,7 +73,7 @@ def _warning(message: str, file: Path, code: str = "warning") -> Diagnostic:
     )
 
 
-def _errors(messages, file: Path, code: str = "invalid") -> List[Diagnostic]:
+def _errors(messages, file: Path, code: str = "invalid-value") -> List[Diagnostic]:
     if isinstance(messages, str):
         messages = [messages]
     return [

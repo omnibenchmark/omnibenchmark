@@ -1058,6 +1058,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 ),
                 yaml_file=yaml_file_path,
                 original_error=None,
+                code="invalid-type",
             )
 
         # Convert dict-style software_environments to list format
@@ -1101,6 +1102,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     yaml_path="stages",
                     span=source_map.get("stages"),
                     original_error=None,
+                    code="invalid-type",
                 )
             for stage_idx, stage in enumerate(data["stages"]):
                 if stage is None:
@@ -1116,6 +1118,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                         yaml_path=f"stages[{stage_idx}]",
                         span=source_map.get(f"stages[{stage_idx}]"),
                         original_error=None,
+                        code="invalid-type",
                     )
                 if "modules" in stage:
                     if stage["modules"] is None:
@@ -1134,6 +1137,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                             span=source_map.get(f"stages[{stage_idx}].modules"),
                             stage_id=stage_id,
                             original_error=None,
+                            code="invalid-type",
                         )
                     for module_idx, module in enumerate(stage["modules"]):
                         if "parameters" in module and module["parameters"]:

@@ -298,7 +298,11 @@ applies it: `{"range": ..., "text": ...}`, or `null`. The fix range covers the
 id or key alone, without quotes. `code` names the kind
 of finding, e.g. `unknown-input`, `unknown-environment`, `unknown-stage`,
 `missing-field`, `requires-api-version`, `yaml-syntax`;
-`ob validate plan --help` lists them all.
+`ob validate plan --help` lists them all. A value of the wrong type is
+`invalid-type`; a value that breaks a rule with no code of its own is
+`invalid-value`. A JSON schema of the plan reports `yaml-syntax`,
+`missing-field`, `invalid-type` and `unknown-key` too, so an editor that uses
+both can pass these to `--ignore`.
 
 One run reports every rule the plan breaks. Rules that relate fields, such as
 an input naming an output, are checked once each field has a valid type.

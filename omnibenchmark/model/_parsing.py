@@ -136,7 +136,8 @@ def _diagnostics_from_pydantic(
             code = "missing-field"
         else:
             message = _pydantic_message(error)
-            code = "invalid"
+            raised = error.get("type") in ("value_error", "assertion_error")
+            code = "invalid-value" if raised else "invalid-type"
         diagnostics.append(
             Diagnostic(
                 severity=Severity.ERROR,

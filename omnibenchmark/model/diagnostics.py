@@ -18,7 +18,8 @@ CODES: Dict[str, str] = {
     "yaml-syntax": "the file is not valid YAML",
     "io": "the plan file cannot be read",
     "missing-field": "a required field is missing",
-    "invalid": "a value has the wrong type or form",
+    "invalid-type": "a value is not of the type its field takes",
+    "invalid-value": "a value breaks a rule of the plan",
     "invalid-id": "an id has characters outside letters, digits and _",
     "invalid-path": "an output path is empty or absolute",
     "invalid-environment": "an environment lacks a definition for the backend",
@@ -102,7 +103,7 @@ class Fix:
 class Diagnostic:
     severity: Severity
     message: str
-    code: str = "invalid"
+    code: str = "invalid-value"
     path: Optional[str] = None
     file: Optional[Path] = None
     span: Optional[Span] = None
@@ -296,7 +297,7 @@ class Located:
 
     path: Optional[str] = None
     token: Optional[str] = None
-    code: str = "invalid"
+    code: str = "invalid-value"
     suggestion: Optional[str] = None
     span: Optional[Span] = None
     #: What the suggestion replaces, when it is not the token.
@@ -338,7 +339,7 @@ class Finding(Located, str):
         path: Optional[str] = None,
         *,
         token: Optional[str] = None,
-        code: str = "invalid",
+        code: str = "invalid-value",
         suggestion: Optional[str] = None,
     ) -> Finding:
         finding = str.__new__(cls, message)

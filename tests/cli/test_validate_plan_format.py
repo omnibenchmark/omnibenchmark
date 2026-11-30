@@ -277,6 +277,22 @@ class TestCodeFilters:
         assert d["code"] == "unknown-key"
         assert result.exit_code == 0
 
+    def test_type_errors_and_rule_errors_have_their_own_code(self, tmp_path):
+        bad = GOOD.replace("commit: abc}}", "commit: abc}, name: [1]}").replace(
+            "id: counts", "id: 1counts"
+        )
+        _, result = _run(tmp_path, bad, "--format", "json")
+        codes = {d["path"]: d["code"] for d in json.loads(result.output)["diagnostics"]}
+        assert codes == {
+            "stages[0].modules[0].name": "invalid-type",
+            "stages[0].outputs[0].id": "invalid-value",
+        }
+
+    def test_null_where_a_list_is_expected_is_a_type_error(self, tmp_path):
+        _, result = _run(tmp_path, HEADER, "--format", "json")
+        [d] = json.loads(result.output)["diagnostics"]
+        assert (d["path"], d["code"]) == ("stages", "invalid-type")
+
     def test_unknown_code_is_rejected(self, tmp_path):
         _, result = _run(tmp_path, GOOD, "--ignore", "missng-file")
         assert result.exit_code == 2
