@@ -293,6 +293,38 @@ class TestCodeFilters:
         [d] = json.loads(result.output)["diagnostics"]
         assert (d["path"], d["code"]) == ("stages", "invalid-type")
 
+    def test_a_key_that_only_resembles_a_field_gets_no_fix(self, tmp_path):
+        bad = GOOD.replace('path: "{module.id}.json"}', "path: a.json, format: x}")
+        _, result = _run(tmp_path, bad, "--format", "json")
+        [d] = json.loads(result.output)["diagnostics"]
+        assert d["message"] == "Unknown key 'format'; it is ignored."
+        assert d["suggestion"] is None and d["fix"] is None
+
+    @pytest.mark.parametrize(
+        "good, malformed",
+        [
+            ("stages:\n", "stages: 5\nunused:\n"),
+            ("  - id: data\n", "  - x\n  - id: data\n"),
+            ("    modules:\n", "    modules: x\n    unused:\n"),
+            (
+                "      - {id: d,",
+                "      - x\n      - {id: d, parameters: [x, {values: 3}],",
+            ),
+            ("    outputs:\n", "    inputs: 5\n    gather: {from: 5}\n    outputs:\n"),
+            ("  host: {description: h}", "  host: [1]"),
+            ("  host: {description: h}", "  x: 1"),
+        ],
+    )
+    def test_a_value_of_the_wrong_shape_is_a_located_error(
+        self, tmp_path, good, malformed
+    ):
+        assert good in GOOD
+        _, result = _run(tmp_path, GOOD.replace(good, malformed), "--format", "json")
+        diagnostics = json.loads(result.output)["diagnostics"]
+        errors = [d for d in diagnostics if d["severity"] == "error"]
+        assert errors and all(d["code"] != "internal" for d in errors)
+        assert all(d["range"] for d in errors)
+
     def test_unknown_code_is_rejected(self, tmp_path):
         _, result = _run(tmp_path, GOOD, "--ignore", "missng-file")
         assert result.exit_code == 2
@@ -358,6 +390,31 @@ class TestStdin:
 
 
 @pytest.mark.short
+@pytest.mark.short
+def test_several_errors_print_one_per_line(tmp_path):
+    from omnibenchmark.cli.formatting import pretty_print_parse_error
+    from omnibenchmark.model import Benchmark
+    from omnibenchmark.model.validation import BenchmarkParseError
+
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(
+        GOOD.replace("0.3.0", "0.8.0").replace("id: data", "id: bad id")
+        + "  - id: other\n    over: nope\n    modules:\n"
+        "      - {id: o, software_environment: host, "
+        "repository: {url: https://example.org/r, commit: abc}}\n"
+        "    outputs:\n      - {id: more, path: more.json}\n"
+    )
+    with pytest.raises(BenchmarkParseError) as info:
+        Benchmark.from_yaml(plan)
+    assert pretty_print_parse_error(info.value).splitlines() == [
+        "2 errors",
+        f"  {plan}:9:5: error: Stage id 'bad id' may only contain letters, "
+        "digits and underscores.",
+        f"  {plan}:15:11: error: Stage 'other': over 'nope' names no `foreach` "
+        "capture; declared: none.",
+    ]
+
+
 def test_plan_warnings_print_as_warn_lines(capsys, monkeypatch):
     import warnings
 

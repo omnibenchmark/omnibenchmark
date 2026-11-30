@@ -374,8 +374,8 @@ class Parameter(BaseModel):
     @field_validator("values", mode="before")
     @classmethod
     def validate_values(cls, v: Optional[List[str]]) -> Optional[List[str]]:
-        if v is None:
-            return None
+        if v is None or not isinstance(v, list):
+            return v
         if not v:
             raise ValueError("Parameter values cannot be empty")
         # Convert all values to strings to handle mixed types (float, int, str)
@@ -781,8 +781,9 @@ class Stage(DescribableEntity):
         if unknown:
             raise ValueError(f"gather: unknown keys {sorted(unknown)}")
         froms = v.get("from")
-        froms = [froms] if isinstance(froms, str) else froms
-        if not froms:
+        if not isinstance(froms, list):
+            froms = [] if froms is None else [froms]
+        if not froms or froms == [""]:
             raise ValueError("gather: `from` needs at least one output id")
         return [
             {"from": f, "group_by": v.get("group_by"), "path": v.get("path")}
@@ -843,8 +844,10 @@ class Stage(DescribableEntity):
                     Finding(
                         f"Output path '{output.path}' contains '/'. "
                         "Full paths are deprecated. Use simple filenames without '/' like 'file.txt' instead.",
+                        f"outputs[{idx}].path",
                         token=output.path,
                         code="deprecated",
+                        relative=True,
                     ),
                     FutureWarning,
                     stacklevel=2,
@@ -856,7 +859,7 @@ class Stage(DescribableEntity):
     @classmethod
     def validate_inputs(cls, v, info):
         """Convert legacy string format to InputCollection."""
-        if v is None:
+        if v is None or not isinstance(v, list):
             return v
 
         # Check if all items are strings (non-legacy format: a simple list of input IDs)
@@ -877,8 +880,9 @@ class Stage(DescribableEntity):
                         "inputs: ['data.matrix', 'data.true_labels'] instead of "
                         "inputs: [{entries: ['data.matrix', 'data.true_labels']}]. "
                         "Support for 'entries' will be removed in a future release.",
-                        token="entries",
+                        f"inputs[{idx}].entries",
                         code="deprecated",
+                        relative=True,
                     ),
                     FutureWarning,
                     stacklevel=2,
@@ -1061,29 +1065,34 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 code="invalid-type",
             )
 
+        # The model sees these two reshaped; their paths resolve like the source.
+        aliases: Dict[str, str] = {}
+
         # Convert dict-style software_environments to list format
         if "software_environments" in data and isinstance(
             data["software_environments"], dict
         ):
-            envs: List[Dict[str, Any]] = []
+            envs: List[Any] = []
             for env_idx, (env_id, env_config) in enumerate(
                 data["software_environments"].items()
             ):
-                env_dict = dict(env_config) if env_config else {}
-                env_dict["id"] = env_id
-                envs.append(env_dict)
-                source_map.alias(
-                    f"software_environments[{env_idx}]",
-                    f"software_environments.{env_id}",
+                if env_config is None or isinstance(env_config, dict):
+                    env_config = {**(env_config or {}), "id": env_id}
+                envs.append(env_config)
+                aliases[f"software_environments[{env_idx}]"] = (
+                    f"software_environments.{env_id}"
                 )
             data["software_environments"] = envs
 
         stages_data = data.get("stages") if isinstance(data, dict) else None
-        for stage_idx, stage in enumerate(stages_data or []):
+        for stage_idx, stage in enumerate(
+            stages_data if isinstance(stages_data, list) else []
+        ):
             if isinstance(stage, dict) and isinstance(stage.get("gather"), dict):
-                source_map.alias(
-                    f"stages[{stage_idx}].gather[0]", f"stages[{stage_idx}].gather"
+                aliases[f"stages[{stage_idx}].gather[0]"] = (
+                    f"stages[{stage_idx}].gather"
                 )
+        source_map = source_map.with_aliases(aliases)
 
         # Generate parameter IDs for modules. These pre-walks reach the raw
         # YAML values before pydantic can reject them, so a null where a list
@@ -1104,7 +1113,9 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     original_error=None,
                     code="invalid-type",
                 )
-            for stage_idx, stage in enumerate(data["stages"]):
+            # Anything of the wrong shape is left for pydantic to report.
+            stages = data["stages"] if isinstance(data["stages"], list) else []
+            for stage_idx, stage in enumerate(stages):
                 if stage is None:
                     raise BenchmarkParseError(
                         message=(
@@ -1120,7 +1131,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                         original_error=None,
                         code="invalid-type",
                     )
-                if "modules" in stage:
+                if isinstance(stage, dict) and "modules" in stage:
                     if stage["modules"] is None:
                         stage_id = stage.get("id", f"<stage index {stage_idx}>")
                         raise BenchmarkParseError(
@@ -1139,11 +1150,19 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                             original_error=None,
                             code="invalid-type",
                         )
-                    for module_idx, module in enumerate(stage["modules"]):
-                        if "parameters" in module and module["parameters"]:
+                    modules = stage["modules"]
+                    for module_idx, module in enumerate(
+                        modules if isinstance(modules, list) else []
+                    ):
+                        if isinstance(module, dict) and isinstance(
+                            module.get("parameters"), list
+                        ):
                             for param_idx, param in enumerate(module["parameters"]):
+                                if not isinstance(param, dict):
+                                    continue
+                                legacy = isinstance(param.get("values"), list)
                                 # Emit deprecation warning for old 'values' format
-                                if "values" in param:
+                                if legacy:
                                     # Convert all parameter values to strings to handle mixed types (float, int, str)
                                     param["values"] = [str(v) for v in param["values"]]
 
@@ -1185,7 +1204,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                                     import hashlib
 
                                     try:
-                                        if "values" in param:
+                                        if legacy:
                                             # Legacy format: hash the values
                                             param_str = str(sorted(param["values"]))
                                         else:
@@ -1650,8 +1669,17 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         """
         errors: List[Finding] = []
 
-        def fail(message: str, path: Optional[str] = None, **where: Any) -> None:
-            errors.append(Finding(message, path, **where))
+        def fail(
+            message: str,
+            path: Optional[str] = None,
+            *,
+            token: Optional[str] = None,
+            code: str = "invalid-value",
+            suggestion: Optional[str] = None,
+        ) -> None:
+            errors.append(
+                Finding(message, path, token=token, code=code, suggestion=suggestion)
+            )
 
         # When exactly one software_environment is declared, auto-fill it for any
         # module / collector that did not specify one explicitly.
@@ -2016,18 +2044,18 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
 
         structural = self.model_structure_errors()
         if errors:
-            raise PlanError(errors + structural)
+            raise PlanError([*errors, *structural])
         if structural:
             raise ValidationError(structural)
         return self
 
-    def lineage_errors(self) -> List[Any]:
+    def lineage_errors(self) -> List[str]:
         """Stages or modules that no lineage through the plan can reach.
 
         Checked by `ob validate plan` and `ob run`, not on load, so such a plan
         can still be read and described.
         """
-        errors: List[Any] = []
+        errors: List[str] = []
 
         # Fan-in (diamond) input joins are gated on api >= 0.7.0 (design 010
         # §5.2). Below 0.7.0 the resolver linearises each stage onto one lineage

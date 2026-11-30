@@ -7,6 +7,7 @@ from typing import (
     Dict,
     Iterator,
     List,
+    Optional,
     Tuple,
     Union,
     get_args,
@@ -19,7 +20,6 @@ from .diagnostics import (
     Finding,
     SourceMap,
     closest,
-    did_you_mean,
     join_path,
     parent_path,
 )
@@ -28,6 +28,19 @@ from .diagnostics import (
 def _field_keys(model: type[BaseModel]) -> Dict[str, str]:
     """Field name -> the key a plan writes it as."""
     return {name: field.alias or name for name, field in model.model_fields.items()}
+
+
+def _intended_key(key: str, fields: List[str]) -> Optional[str]:
+    """The field ``key`` misspells or abbreviates.
+
+    Stricter than for ids: an editor applies it as a fix, and a real key that
+    merely resembles a field (``format``, ``foreach``) must not be renamed.
+    """
+    close = closest(key, fields, cutoff=0.75)
+    if close or len(key) < 3:
+        return close
+    longer = [field for field in fields if field.startswith(key)]
+    return min(longer, key=len) if longer else None
 
 
 def _unwrap(annotation: Any) -> Tuple[str, Any]:
@@ -100,12 +113,13 @@ def unknown_keys(root: type[BaseModel], source_map: SourceMap) -> List[Finding]:
         for child in children.get(path, []):
             key = source_map.keys[child]
             if key not in known:
-                written = sorted(fields.values())
+                intended = _intended_key(key, sorted(fields.values()))
+                hint = f" (perhaps you meant '{intended}'?)" if intended else ""
                 finding = Finding(
-                    f"Unknown key '{key}'{did_you_mean(key, written)}; it is ignored.",
+                    f"Unknown key '{key}'{hint}; it is ignored.",
                     child,
                     code="unknown-key",
-                    suggestion=closest(key, written),
+                    suggestion=intended,
                 )
                 finding.edit = source_map.key_spans[child].around(key)
                 findings.append(finding)

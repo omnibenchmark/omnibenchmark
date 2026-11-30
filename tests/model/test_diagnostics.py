@@ -184,8 +184,18 @@ class TestFind:
 
     def test_alias(self):
         _, source_map = load_yaml_with_source_map("envs:\n  py: {conda: e.yml}\n")
-        source_map.alias("envs[0]", "envs.py")
-        assert source_map.get("envs[0].conda") == source_map.get("envs.py.conda")
+        aliased = source_map.with_aliases({"envs[0]": "envs.py"})
+        assert aliased.get("envs[0].conda") == source_map.get("envs.py.conda")
+        assert "envs[0]" not in source_map
+
+    def test_ending_keeps_only_paths_that_hold_the_token(self):
+        _, source_map = load_yaml_with_source_map(
+            "note: a/b\nstages:\n  - outputs: [{path: x}]\n  - outputs: [{path: a/b}]\n"
+        )
+        assert source_map.ending("outputs[0].path", "a/b") == [
+            ("stages[1].outputs[0].path", Span(4, 22, 4, 25))
+        ]
+        assert len(source_map.ending("outputs[0].path")) == 2
 
     def test_exact_is_the_key_alone(self):
         _, source_map = load_yaml_with_source_map("envs:\n  py: {conda: e.yml}\n")
@@ -269,3 +279,16 @@ def test_warnings_from_the_model_carry_their_span():
     ]
     assert [f.span.line for f in findings] == [18, 23]
     assert "(line" not in str(findings[0])
+
+
+@pytest.mark.short
+def test_a_warning_is_not_located_at_an_equal_value_elsewhere():
+    from omnibenchmark.model.diagnostics import warning_finding
+
+    plan = PLAN.replace("benchmarker: me", "benchmarker: a/b.json").replace(
+        '"{module.id}.json"', "a/b.json"
+    )
+    with pytest.warns(FutureWarning, match="contains '/'") as caught:
+        Benchmark.from_yaml(plan)
+    [finding] = [warning_finding(w) for w in caught]
+    assert (finding.path, finding.span.line) == ("stages[0].outputs[0].path", 18)

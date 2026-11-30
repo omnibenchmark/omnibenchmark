@@ -156,9 +156,9 @@ class BenchmarkValidator:
         if errors:
             raise ValidationError(errors)
 
-    def model_structure_errors(self) -> List[Any]:
-        """Every structural error: duplicate ids, bad paths, dangling references."""
-        errors: List[Any] = []
+    def model_structure_errors(self) -> List[str]:
+        """Every structural error, each a str and usually a ``Finding``."""
+        errors: List[str] = []
 
         # 1. Validate unique IDs
         stage_ids = [stage.id for stage in self.stages]  # type: ignore

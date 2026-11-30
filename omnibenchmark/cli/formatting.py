@@ -28,6 +28,12 @@ def pretty_print_parse_error(error: BenchmarkParseError) -> str:
           Values: ['--method', 'genie', '--threshold', 0.5]
           Error: '<' not supported between instances of 'float' and 'str'
     """
+    diagnostics = error.to_diagnostics()
+    if len(diagnostics) > 1:
+        return f"{len(diagnostics)} errors\n" + "\n".join(
+            f"  {diagnostic.format_gcc()}" for diagnostic in diagnostics
+        )
+
     message_parts = [error.message]
 
     # Add file location and line marker if available

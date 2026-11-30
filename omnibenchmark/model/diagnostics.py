@@ -9,10 +9,24 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
+from typing import (
+    Any,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+    TypeVar,
+    Union,
+)
 
 import yaml
 
+
+_T = TypeVar("_T")
 
 CODES: Dict[str, str] = {
     "yaml-syntax": "the file is not valid YAML",
@@ -212,13 +226,44 @@ class SourceMap:
         """``exact``, falling back to the span of ``path``."""
         return self.exact(path, token, nth) or self.lookup(path)
 
-    def alias(self, path: str, source: str) -> None:
-        """Resolve ``path`` and below like ``source``, for data reshaped before validation."""
-        for table in (self.spans, self.scalars, self.keys, self.key_spans):
-            for candidate in list(table):
-                if _within(candidate, source):
-                    aliased = path + candidate[len(source) :]
-                    table.setdefault(aliased, table[candidate])  # type: ignore[arg-type]
+    def ending(
+        self, suffix: str, token: Optional[str] = None
+    ) -> List[Tuple[str, Span]]:
+        """Paths that end with ``suffix``, in document order.
+
+        With a ``token``, only those whose scalar equals it, with its span.
+        """
+        found: List[Tuple[str, Span]] = []
+        for path, span in self.spans.items():
+            if path != suffix and not path.endswith(f".{suffix}"):
+                continue
+            if token is None:
+                found.append((path, self.key_spans.get(path, span)))
+            elif path in self.scalars and self.scalars[path][0] == token:
+                found.append((path, self.scalars[path][1]))
+        return found
+
+    def with_aliases(self, aliases: Mapping[str, str]) -> SourceMap:
+        """A copy in which each alias, and what is below it, resolves like its source.
+
+        For data that is reshaped before validation.
+        """
+
+        def aliased(table: Dict[str, _T]) -> Dict[str, _T]:
+            extra = {
+                alias + candidate[len(source) :]: value
+                for alias, source in aliases.items()
+                for candidate, value in table.items()
+                if _within(candidate, source)
+            }
+            return {**extra, **table}
+
+        return SourceMap(
+            aliased(self.spans),
+            aliased(self.scalars),
+            aliased(self.keys),
+            aliased(self.key_spans),
+        )
 
     def line_map(self) -> Dict[str, int]:
         """Path -> start line."""
@@ -280,13 +325,15 @@ def _within(candidate: str, path: str) -> bool:
     return candidate.startswith(path) and candidate[len(path)] in ".["
 
 
-def closest(word: Any, candidates: Iterable[str]) -> Optional[str]:
-    """The candidate closest to ``word``, if any is close."""
-    close = difflib.get_close_matches(str(word), list(candidates), n=1)
+def closest(
+    word: object, candidates: Iterable[str], cutoff: float = 0.6
+) -> Optional[str]:
+    """The candidate closest to ``word``, if any is at least ``cutoff`` similar."""
+    close = difflib.get_close_matches(str(word), list(candidates), n=1, cutoff=cutoff)
     return close[0] if close else None
 
 
-def did_you_mean(word: Any, candidates: Iterable[str]) -> str:
+def did_you_mean(word: object, candidates: Iterable[str]) -> str:
     """`` (perhaps you meant 'x'?)`` for the closest candidate, or ''."""
     close = closest(word, candidates)
     return f" (perhaps you meant '{close}'?)" if close else ""
@@ -302,6 +349,8 @@ class Located:
     span: Optional[Span] = None
     #: What the suggestion replaces, when it is not the token.
     edit: Optional[Span] = None
+    #: The path is relative to a model whose own place in the plan is unknown.
+    relative: bool = False
 
     def _locate(
         self,
@@ -325,9 +374,10 @@ class PlanWarning(UserWarning):
 class PlanError(ValueError):
     """The rules a plan breaks; pydantic keeps it in the error's context."""
 
-    def __init__(self, findings: List[Any]) -> None:
-        super().__init__("\n".join(str(finding) for finding in findings))
-        self.findings = list(findings)
+    def __init__(self, findings: Sequence[str]) -> None:
+        """``findings`` are messages, each usually a ``Finding``."""
+        super().__init__("\n".join(findings))
+        self.findings: List[str] = list(findings)
 
 
 class Finding(Located, str):
@@ -341,9 +391,11 @@ class Finding(Located, str):
         token: Optional[str] = None,
         code: str = "invalid-value",
         suggestion: Optional[str] = None,
+        relative: bool = False,
     ) -> Finding:
         finding = str.__new__(cls, message)
         finding._locate(path, token, code, suggestion)
+        finding.relative = relative
         return finding
 
 
@@ -360,10 +412,14 @@ def resolve(
 ) -> Tuple[Optional[str], Optional[Span]]:
     """The path and span ``where`` points at.
 
-    A token is searched for below the path, or in the whole document without
-    one; ``nth`` picks among equal tokens.
+    A token is searched for below the path. A relative path matches any path
+    that ends with it and holds the token; ``nth`` picks among those, which
+    are equal findings.
     """
     path = join_path(base, where.path) or None
+    if where.relative:
+        matches = source_map.ending(where.path or "", where.token)
+        return matches[nth] if nth < len(matches) else (None, None)
     if where.token is not None:
         found, span = source_map.find(path or "", where.token, nth)
         return (found, span) if found else (path, None)
@@ -374,7 +430,7 @@ def resolve(
 
 
 def locate(
-    message: Any,
+    message: Union[str, Located],
     source_map: Optional[SourceMap],
     file: Optional[Path],
     base: str = "",
@@ -428,7 +484,7 @@ def located_warnings(source_map: SourceMap) -> Iterator[None]:
                 where.path, where.span = resolve(
                     where, source_map, nth=occurrences[key]
                 )
-                where.token = None
+                where.token, where.relative = None, False
                 occurrences[key] += 1
             warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
 

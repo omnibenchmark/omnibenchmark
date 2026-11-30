@@ -79,25 +79,29 @@ def _get_context_from_data(
     Returns:
         ErrorContext with extracted contextual information
     """
-    if indices.stage_idx is None or "stages" not in data:
-        return ErrorContext()
+    context = ErrorContext()
 
-    stage = data["stages"][indices.stage_idx]
-    stage_id = stage.get("id", f"<stage index {indices.stage_idx}>")
+    def item(parent: Any, key: str, index: Optional[int]) -> Optional[dict]:
+        """``parent[key][index]`` when the plan has that shape and it is a mapping."""
+        items = parent.get(key) if isinstance(parent, dict) else None
+        if index is None or not isinstance(items, list) or index >= len(items):
+            return None
+        return items[index] if isinstance(items[index], dict) else None
 
-    if indices.module_idx is None or "modules" not in stage:
-        return ErrorContext(stage_id=stage_id)
+    stage = item(data, "stages", indices.stage_idx)
+    if stage is None:
+        return context
+    context.stage_id = stage.get("id", f"<stage index {indices.stage_idx}>")
 
-    module = stage["modules"][indices.module_idx]
-    module_id = module.get("id", f"<module index {indices.module_idx}>")
+    module = item(stage, "modules", indices.module_idx)
+    if module is None:
+        return context
+    context.module_id = module.get("id", f"<module index {indices.module_idx}>")
 
-    if indices.param_idx is None or "parameters" not in module:
-        return ErrorContext(stage_id=stage_id, module_id=module_id)
-
-    param = module["parameters"][indices.param_idx]
-    values = param.get("values")
-
-    return ErrorContext(stage_id=stage_id, module_id=module_id, values=values)
+    param = item(module, "parameters", indices.param_idx)
+    if param is not None:
+        context.values = param.get("values")
+    return context
 
 
 def _locate(source_map: SourceMap, loc: tuple) -> Tuple[Optional[str], Optional[Span]]:
