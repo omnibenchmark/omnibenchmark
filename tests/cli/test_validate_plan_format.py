@@ -190,6 +190,118 @@ class TestLocatedReferences:
             "text": "description",
         }
 
+    def test_fix_targets_the_field_not_an_equal_value_beside_it(self, tmp_path):
+        bad = GOOD.replace("0.3.0", "0.8.0").replace("id: counts", "id: datas") + (
+            "  - id: agg\n    gather: {from: datas, group_by: datas}\n"
+            "    modules:\n"
+            "      - {id: g, software_environment: host, "
+            "repository: {url: https://example.org/r, commit: abc}}\n"
+            "    outputs:\n      - {id: all, path: all.json}\n"
+        )
+        _, result = _run(tmp_path, bad, "--format", "json")
+        [d] = json.loads(result.output)["diagnostics"]
+        assert (d["code"], d["path"]) == (
+            "unknown-stage",
+            "stages[1].gather[0].group_by",
+        )
+        assert d["fix"]["range"]["column"] == 37
+
+    def test_fix_targets_the_key_not_an_equal_value(self, tmp_path):
+        bad = (
+            GOOD.replace("0.3.0", "0.8.0")
+            .replace("  - id: data\n", "  - id: data\n    provides: [kind]\n")
+            .replace("commit: abc}}", "commit: abc}, provides: {knd: knd}}")
+        )
+        _, result = _run(tmp_path, bad, "--format", "json")
+        [d] = json.loads(result.output)["diagnostics"]
+        assert (d["code"], d["fix"]["text"]) == ("unknown-label", "kind")
+        key_column = bad.splitlines()[11].index("knd: knd") + 1
+        assert d["fix"]["range"]["column"] == key_column
+
+    def test_equal_unknown_ids_each_get_their_own_position(self, tmp_path):
+        bad = GOOD + (
+            "  - id: m\n    inputs: [countz, countz]\n    modules:\n"
+            "      - {id: x, software_environment: host, "
+            "repository: {url: https://example.org/r, commit: abc}}\n"
+            "    outputs:\n      - {id: res, path: r.json}\n"
+        )
+        _, result = _run(tmp_path, bad, "--format", "json")
+        columns = [
+            d["range"]["column"] for d in json.loads(result.output)["diagnostics"]
+        ]
+        assert columns == [14, 22]
+
+    @pytest.mark.parametrize(
+        "written",
+        ["name: real\n        nam: old", "desc: a\n        descr: b"],
+    )
+    def test_no_fix_that_would_duplicate_a_key(self, tmp_path, written):
+        bad = GOOD.replace(
+            "      - {id: d, software_environment: host, "
+            "repository: {url: https://example.org/r, commit: abc}}",
+            f"      - id: d\n        {written}\n        software_environment: host\n"
+            "        repository: {url: https://example.org/r, commit: abc}",
+        )
+        assert bad != GOOD
+        _, result = _run(tmp_path, bad, "--format", "json")
+        diagnostics = json.loads(result.output)["diagnostics"]
+        assert diagnostics and all(d["suggestion"] for d in diagnostics)
+        assert all(d["fix"] is None for d in diagnostics)
+
+    def test_applying_every_fix_gives_a_valid_plan(self, tmp_path):
+        bad = (
+            GOOD.replace("0.3.0", "0.8.0")
+            .replace("{description: h}", "{descr: h}")
+            .replace("environment: host", 'environment: "hots"')
+            + "  - id: m\n    inptus: [x]\n    inputs: [cuonts]\n    modules:\n"
+            "      - {id: x, software_environment: host, "
+            "repository: {url: https://example.org/r, commit: abc}}\n"
+            "    outputs:\n      - {id: res, path: r.json}\n"
+            "  - id: agg\n    gather: {from: res, group_by: dta}\n    modules:\n"
+            "      - {id: g, software_environment: host, "
+            "repository: {url: https://example.org/r, commit: abc}}\n"
+            "    outputs:\n      - {id: all, path: all.json}\n"
+        )
+        plan, result = _run(tmp_path, bad, "--format", "json")
+        fixes = [d["fix"] for d in json.loads(result.output)["diagnostics"] if d["fix"]]
+        assert len(fixes) == 4
+        lines = bad.split("\n")
+        for fix in sorted(fixes, key=lambda f: -f["range"]["column"]):
+            where = fix["range"]
+            assert where["line"] == where["end_line"]
+            line = lines[where["line"] - 1]
+            lines[where["line"] - 1] = (
+                line[: where["column"] - 1]
+                + fix["text"]
+                + line[where["end_column"] - 1 :]
+            )
+        _, fixed = _run(tmp_path, "\n".join(lines), "--format", "json")
+        left = json.loads(fixed.output)["diagnostics"]
+        assert [d["code"] for d in left] == ["unknown-key"]
+        assert left[0]["path"] == "stages[1].inptus"
+
+    def test_no_fix_when_the_suggestion_needs_quoting(self, tmp_path):
+        bad = (
+            TWO_STAGES.replace("0.3.0", "0.8.0")
+            .replace("id: counts", 'id: "raw,data"')
+            .replace("inputs: [counts, countz]", "inputs: [raw.data]")
+        )
+        _, result = _run(tmp_path, bad, "--format", "json")
+        [d] = [
+            d
+            for d in json.loads(result.output)["diagnostics"]
+            if d["code"] == "unknown-input"
+        ]
+        assert d["suggestion"] == "raw,data" and d["fix"] is None
+
+    def test_missing_top_level_field_points_at_the_plan(self, tmp_path):
+        _, result = _run(
+            tmp_path, GOOD.replace("benchmarker: me\n", ""), "--format", "json"
+        )
+        [d] = json.loads(result.output)["diagnostics"]
+        assert (d["code"], d["path"]) == ("missing-field", "benchmarker")
+        assert d["range"]["line"] == 1
+
     def test_no_fix_without_a_suggestion(self, tmp_path):
         bad = GOOD.replace("software_environment: host", "software_environment: zzz")
         _, result = _run(tmp_path, bad, "--format", "json")
@@ -325,6 +437,30 @@ class TestCodeFilters:
         assert errors and all(d["code"] != "internal" for d in errors)
         assert all(d["range"] for d in errors)
 
+    def test_environment_named_like_a_field_is_not_an_unknown_key(self, tmp_path):
+        bad = GOOD.replace(
+            "  host: {description: h}",
+            "  conda: {description: h}\n  r: {description: h}",
+        )
+        _, result = _run(tmp_path, bad, "--format", "json")
+        codes = [d["code"] for d in json.loads(result.output)["diagnostics"]]
+        assert codes == ["unknown-environment"]
+
+    def test_x_keys_are_the_authors_own(self, tmp_path):
+        own = GOOD.replace("stages:\n", "x-defaults: {a: 1}\nstages:\n")
+        _, result = _run(tmp_path, own, "--format", "json")
+        assert json.loads(result.output)["diagnostics"] == []
+
+    def test_strict_does_not_say_passed(self, tmp_path, caplog):
+        legacy = GOOD.replace(
+            "commit: abc}}", "commit: abc}, parameters: [{values: [a]}]}"
+        )
+        with caplog.at_level("INFO"):
+            _, result = _run(tmp_path, legacy, "--strict")
+        assert result.exit_code == 1
+        assert "validation passed" not in caplog.text
+        assert "validation failed" in caplog.text
+
     def test_unknown_code_is_rejected(self, tmp_path):
         _, result = _run(tmp_path, GOOD, "--ignore", "missng-file")
         assert result.exit_code == 2
@@ -413,6 +549,47 @@ def test_several_errors_print_one_per_line(tmp_path):
         f"  {plan}:15:11: error: Stage 'other': over 'nope' names no `foreach` "
         "capture; declared: none.",
     ]
+
+
+@pytest.mark.short
+def test_run_locates_reference_errors(tmp_path):
+    from omnibenchmark.cli.formatting import format_diagnostics
+    from omnibenchmark.model import Benchmark
+    from omnibenchmark.model.validation import ValidationError
+
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(GOOD.replace("environment: host", "environment: hots"))
+    with pytest.raises(ValidationError) as info:
+        Benchmark.from_yaml(plan)
+    text = format_diagnostics(info.value.diagnostics)
+    assert text.startswith("Software environment with id 'hots' is not declared.")
+    assert text.endswith(f"\n  --> {plan}:11:39")
+
+
+@pytest.mark.short
+class TestUnreadable:
+    def test_not_utf8(self, tmp_path):
+        plan = tmp_path / "plan.yaml"
+        plan.write_bytes(b"\xff\xfe\x00bad")
+        result = CliRunner().invoke(validate_plan, [str(plan), "--format", "json"])
+        [d] = json.loads(result.output)["diagnostics"]
+        assert (d["code"], result.exit_code) == ("io", 1)
+
+    def test_not_utf8_on_stdin(self, tmp_path):
+        result = CliRunner().invoke(
+            validate_plan,
+            ["--format", "json", "--stdin-filename", str(tmp_path / "plan.yaml")],
+            input=b"\xff\xfe\x00bad",
+        )
+        [d] = json.loads(result.output)["diagnostics"]
+        assert d["code"] == "io"
+
+    def test_directory(self, tmp_path):
+        plan = tmp_path / "plan.yaml"
+        plan.mkdir()
+        result = CliRunner().invoke(validate_plan, [str(plan), "--format", "json"])
+        [d] = json.loads(result.output)["diagnostics"]
+        assert d["code"] == "io"
 
 
 def test_plan_warnings_print_as_warn_lines(capsys, monkeypatch):

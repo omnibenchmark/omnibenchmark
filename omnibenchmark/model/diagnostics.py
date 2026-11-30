@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import re
 import warnings
 from collections import Counter
 from contextlib import contextmanager
@@ -204,27 +205,45 @@ class SourceMap:
             current = parent_path(current)
         return None, None
 
-    def exact(self, path: str, token: str, nth: int = 0) -> Optional[Tuple[str, Span]]:
+    def exact(
+        self,
+        path: str,
+        token: str,
+        nth: int = 0,
+        field: Optional[str] = None,
+        key: bool = False,
+    ) -> Optional[Tuple[str, Span]]:
         """The ``nth`` scalar, else key, equal to ``token`` at or below ``path``.
 
-        The span is that of the scalar or key alone.
+        With ``field``, only values of that field count; with ``key``, only
+        keys. The span is that of the scalar or key alone.
         """
-        matches = [
+        scalars = [
             (candidate, span)
             for candidate, (text, span) in self.scalars.items()
-            if text == token and _within(candidate, path)
-        ] or [
-            (candidate, self.key_spans[candidate])
-            for candidate, key in self.keys.items()
-            if key == token and _within(candidate, path)
+            if not key
+            and text == token
+            and _within(candidate, path)
+            and field in (None, _field(candidate))
         ]
+        keys = [
+            (candidate, self.key_spans[candidate])
+            for candidate, name in self.keys.items()
+            if field is None and name == token and _within(candidate, path)
+        ]
+        matches = scalars or keys
         return matches[nth] if nth < len(matches) else None
 
     def find(
-        self, path: str, token: str, nth: int = 0
+        self,
+        path: str,
+        token: str,
+        nth: int = 0,
+        field: Optional[str] = None,
+        key: bool = False,
     ) -> Tuple[Optional[str], Optional[Span]]:
         """``exact``, falling back to the span of ``path``."""
-        return self.exact(path, token, nth) or self.lookup(path)
+        return self.exact(path, token, nth, field, key) or self.lookup(path)
 
     def ending(
         self, suffix: str, token: Optional[str] = None
@@ -318,6 +337,21 @@ class SourceMap:
         return cls(spans, scalars, keys, key_spans)
 
 
+def _is_plain(text: str) -> bool:
+    """Whether ``text`` written unquoted, in any context, reads back as itself."""
+    if any(character in text for character in ",[]{}"):
+        return False
+    try:
+        return bool(yaml.safe_load(text) == text)
+    except yaml.YAMLError:
+        return False
+
+
+def _field(path: str) -> str:
+    """The field a path is the value of: ``from`` for ``a.gather.from[1]``."""
+    return re.sub(r"(\[\d+\])+$", "", path).rpartition(".")[2]
+
+
 def _within(candidate: str, path: str) -> bool:
     """Whether ``candidate`` is ``path`` or below it."""
     if not path or candidate == path:
@@ -351,6 +385,9 @@ class Located:
     edit: Optional[Span] = None
     #: The path is relative to a model whose own place in the plan is unknown.
     relative: bool = False
+    #: The token is a value of this field, or a key, not any equal text.
+    field: Optional[str] = None
+    key: bool = False
 
     def _locate(
         self,
@@ -392,10 +429,12 @@ class Finding(Located, str):
         code: str = "invalid-value",
         suggestion: Optional[str] = None,
         relative: bool = False,
+        field: Optional[str] = None,
+        key: bool = False,
     ) -> Finding:
         finding = str.__new__(cls, message)
         finding._locate(path, token, code, suggestion)
-        finding.relative = relative
+        finding.relative, finding.field, finding.key = relative, field, key
         return finding
 
 
@@ -421,12 +460,12 @@ def resolve(
         matches = source_map.ending(where.path or "", where.token)
         return matches[nth] if nth < len(matches) else (None, None)
     if where.token is not None:
-        found, span = source_map.find(path or "", where.token, nth)
-        return (found, span) if found else (path, None)
+        exact = source_map.exact(path or "", where.token, nth, where.field, where.key)
+        if exact is not None:
+            return exact
     if path is None:
         return None, None
-    matched, span = source_map.lookup(path)
-    return path, span if matched else None
+    return path, source_map.lookup(path)[1]
 
 
 def locate(
@@ -435,19 +474,22 @@ def locate(
     file: Optional[Path],
     base: str = "",
     severity: Severity = Severity.ERROR,
+    nth: int = 0,
 ) -> Diagnostic:
-    """A diagnostic for a str or a ``Finding``."""
+    """A diagnostic for a str or a ``Finding``; ``nth`` picks among equal tokens."""
     where = message if isinstance(message, Located) else Located()
     full_path = join_path(base, where.path) or None
     if where.span is not None:
         path, span = where.path, where.span
     elif source_map is not None:
-        path, span = resolve(where, source_map, base)
+        path, span = resolve(where, source_map, base, nth)
     else:
         path, span = full_path, None
     edit = where.edit
     if edit is None and source_map is not None and where.token is not None:
-        match = source_map.exact(full_path or "", where.token)
+        match = source_map.exact(
+            full_path or "", where.token, nth, where.field, where.key
+        )
         edit = match[1].around(where.token) if match else None
     return Diagnostic(
         severity=severity,
@@ -457,8 +499,31 @@ def locate(
         file=file,
         span=span,
         suggestion=where.suggestion,
-        fix=Fix(edit, where.suggestion) if edit and where.suggestion else None,
+        fix=(
+            Fix(edit, where.suggestion)
+            if edit and where.suggestion and _is_plain(where.suggestion)
+            else None
+        ),
     )
+
+
+def locate_all(
+    messages: Iterable[Union[str, Located]],
+    source_map: Optional[SourceMap],
+    file: Optional[Path],
+    base: str = "",
+) -> List[Diagnostic]:
+    """``locate`` each message; equal findings take successive occurrences."""
+    seen: Counter[Tuple[Optional[str], Optional[str], str]] = Counter()
+    diagnostics: List[Diagnostic] = []
+    for message in messages:
+        where = message if isinstance(message, Located) else Located()
+        occurrence = (where.path, where.token, str(message))
+        diagnostics.append(
+            locate(message, source_map, file, base, nth=seen[occurrence])
+        )
+        seen[occurrence] += 1
+    return diagnostics
 
 
 def warning_finding(warning: warnings.WarningMessage) -> Optional[Located]:

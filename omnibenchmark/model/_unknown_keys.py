@@ -1,5 +1,6 @@
 """Keys in a plan that no model field reads."""
 
+from collections import Counter
 from types import UnionType
 from typing import (
     Annotated,
@@ -23,6 +24,10 @@ from .diagnostics import (
     join_path,
     parent_path,
 )
+
+
+#: Keys with this prefix are the author's own, e.g. to hold YAML anchors.
+EXTENSION_PREFIX = "x-"
 
 
 def _field_keys(model: type[BaseModel]) -> Dict[str, str]:
@@ -65,8 +70,10 @@ def unknown_keys(root: type[BaseModel], source_map: SourceMap) -> List[Finding]:
     """Keys in the plan that no field of ``root`` (or its nested models) reads.
 
     Walks the source as written, so it works when validation fails. A list of
-    models may be written as one mapping (``gather``) or as a mapping keyed by
-    id (``software_environments``). Models with ``free_form_keys`` take any key.
+    models may be written as one mapping (``gather``) or, for a model with
+    ``keyed_by_id``, as a mapping keyed by id (``software_environments``).
+    Models with ``free_form_keys`` take any key, and ``x-`` keys are the
+    author's own.
     """
     children: Dict[str, List[str]] = {}
     for path in source_map.keys:
@@ -96,11 +103,11 @@ def unknown_keys(root: type[BaseModel], source_map: SourceMap) -> List[Finding]:
             keys = [source_map.keys[c] for c in children.get(path, [])]
             if item_kind != "model" or not keys:
                 return
-            if set(keys) & set(_field_keys(item_model).values()):
-                visit_model(item_model, path)
-            else:
+            if getattr(item_model, "keyed_by_id", False):
                 for child in children.get(path, []):
                     visit_model(item_model, child)
+            else:
+                visit_model(item_model, path)
         elif kind == "dict":
             for child in children.get(path, []):
                 visit(inner, child)
@@ -110,19 +117,26 @@ def unknown_keys(root: type[BaseModel], source_map: SourceMap) -> List[Finding]:
             return
         fields = _field_keys(model)
         known = set(fields) | set(fields.values())
-        for child in children.get(path, []):
-            key = source_map.keys[child]
-            if key not in known:
-                intended = _intended_key(key, sorted(fields.values()))
-                hint = f" (perhaps you meant '{intended}'?)" if intended else ""
-                finding = Finding(
-                    f"Unknown key '{key}'{hint}; it is ignored.",
-                    child,
-                    code="unknown-key",
-                    suggestion=intended,
-                )
+        written = {child: source_map.keys[child] for child in children.get(path, [])}
+        unknown = {
+            child: _intended_key(key, sorted(fields.values()))
+            for child, key in written.items()
+            if key not in known and not key.startswith(EXTENSION_PREFIX)
+        }
+        intentions = Counter(unknown.values())
+        for child, intended in unknown.items():
+            key = written[child]
+            hint = f" (perhaps you meant '{intended}'?)" if intended else ""
+            finding = Finding(
+                f"Unknown key '{key}'{hint}; it is ignored.",
+                child,
+                code="unknown-key",
+                suggestion=intended,
+            )
+            # Renaming must not produce a key the mapping already has.
+            if intended not in written.values() and intentions[intended] == 1:
                 finding.edit = source_map.key_spans[child].around(key)
-                findings.append(finding)
+            findings.append(finding)
         for name, key in fields.items():
             annotation = model.model_fields[name].annotation
             for written in {key, name}:

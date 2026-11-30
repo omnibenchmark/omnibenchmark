@@ -1,6 +1,21 @@
 """Error formatting for CLI output."""
 
+from typing import Sequence
+
+from omnibenchmark.model.diagnostics import Diagnostic
 from omnibenchmark.model.validation import BenchmarkParseError
+
+
+def format_diagnostics(diagnostics: Sequence[Diagnostic]) -> str:
+    """One message with its location, or a count and a located line for each."""
+    if len(diagnostics) == 1:
+        [only] = diagnostics
+        if only.span is None:
+            return only.message
+        return f"{only.message}\n  --> {only.file}:{only.span.line}:{only.span.column}"
+    return f"{len(diagnostics)} errors\n" + "\n".join(
+        f"  {d.format_gcc()}" for d in diagnostics
+    )
 
 
 def pretty_print_parse_error(error: BenchmarkParseError) -> str:
@@ -30,9 +45,7 @@ def pretty_print_parse_error(error: BenchmarkParseError) -> str:
     """
     diagnostics = error.to_diagnostics()
     if len(diagnostics) > 1:
-        return f"{len(diagnostics)} errors\n" + "\n".join(
-            f"  {diagnostic.format_gcc()}" for diagnostic in diagnostics
-        )
+        return format_diagnostics(diagnostics)
 
     message_parts = [error.message]
 

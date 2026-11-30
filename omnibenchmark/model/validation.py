@@ -248,6 +248,7 @@ class BenchmarkValidator:
                             + did_you_mean(spec.from_, output_ids),  # type: ignore
                             f"stages[{stage_idx}].gather",
                             token=spec.from_,  # type: ignore
+                            field="from",
                             code="unknown-output",
                             suggestion=closest(spec.from_, output_ids),  # type: ignore
                         )

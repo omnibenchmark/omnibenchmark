@@ -44,12 +44,12 @@ from omnibenchmark.core._prune import (
     select_capable_modules,
 )
 from omnibenchmark.config import conda_env
-from omnibenchmark.cli.formatting import pretty_print_parse_error
+from omnibenchmark.cli.formatting import format_diagnostics, pretty_print_parse_error
 from omnibenchmark.logging import logger
 from omnibenchmark.core import populate_git_cache
 from omnibenchmark.model import SoftwareBackendEnum
 from omnibenchmark.model.benchmark import APIVersion
-from omnibenchmark.model.validation import BenchmarkParseError
+from omnibenchmark.model.validation import BenchmarkParseError, ValidationError
 
 
 def format_pydantic_errors(e: PydanticValidationError) -> str:
@@ -358,6 +358,10 @@ def _run_benchmark(
     except BenchmarkParseError as e:
         formatted_error = pretty_print_parse_error(e)
         log_error_and_quit(logger, f"Failed to load benchmark: {formatted_error}")
+        return
+    except ValidationError as e:
+        detail = format_diagnostics(e.diagnostics) if e.diagnostics else str(e)
+        log_error_and_quit(logger, f"Failed to load benchmark: {detail}")
         return
     except Exception as e:
         log_error_and_quit(logger, f"Failed to load benchmark: {e}")

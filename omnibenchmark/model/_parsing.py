@@ -13,7 +13,7 @@ from .diagnostics import (
     SourceMap,
     Span,
     loc_to_path,
-    locate,
+    locate_all,
 )
 from .validation import BenchmarkParseError
 
@@ -108,7 +108,7 @@ def _locate(source_map: SourceMap, loc: tuple) -> Tuple[Optional[str], Optional[
     """The YAML path and span for a Pydantic location; none for the whole plan."""
     path = loc_to_path(loc)
     matched, span = source_map.lookup(path)
-    if not matched:
+    if matched is None:
         return path or None, None
     return path, span
 
@@ -129,10 +129,9 @@ def _diagnostics_from_pydantic(
         loc = tuple(error.get("loc", ()))
         cause = (error.get("ctx") or {}).get("error")
         if isinstance(cause, PlanError):
-            diagnostics += [
-                locate(finding, source_map, yaml_file_path, base=loc_to_path(loc))
-                for finding in cause.findings
-            ]
+            diagnostics += locate_all(
+                cause.findings, source_map, yaml_file_path, base=loc_to_path(loc)
+            )
             continue
         path, span = _locate(source_map, loc)
         if error.get("type") == "missing":

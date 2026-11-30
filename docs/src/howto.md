@@ -308,7 +308,8 @@ One run reports every rule the plan breaks. Rules that relate fields, such as
 an input naming an output, are checked once each field has a valid type.
 
 Keys that no field reads, such as `inptus:`, are `unknown-key` errors
-(parameter keys are free-form and never reported). They are reported even
+(parameter keys are free-form and never reported, and keys that start with
+`x-` are yours to use, for example to hold YAML anchors). They are reported even
 when the plan fails to load; a misspelled required field, such as `idd:`,
 becomes part of its `missing-field` error.
 
@@ -329,7 +330,7 @@ Both take comma-separated codes or repeat:
 ob validate plan benchmark.yaml --ignore missing-file
 # Fail on warnings, except deprecations
 ob validate plan benchmark.yaml --strict --ignore deprecated
-# Only misspelled keys
+# Only unknown keys (a misspelled required key is a missing-field)
 ob validate plan benchmark.yaml --select unknown-key
 ```
 

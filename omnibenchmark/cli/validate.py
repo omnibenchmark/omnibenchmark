@@ -145,7 +145,7 @@ def validate_plan(
         if benchmark not in (None, "-"):
             raise click.UsageError("Give BENCHMARK or --stdin-filename, not both.")
         benchmark = stdin_filename
-        content = sys.stdin.read()
+        content = sys.stdin.buffer.read()
     elif benchmark is None:
         raise click.UsageError("Missing argument 'BENCHMARK'.")
     elif not Path(benchmark).exists():
@@ -190,8 +190,12 @@ def validate_plan(
                 logger.error(f"Error: {where}{d.message}")
             else:
                 logger.warning(_format_warning_message(d.message, line))
-        if not has_errors:
+        if not failed:
             logger.info("✅ Benchmark YAML plan validation passed.")
+        elif not has_errors:
+            logger.error(
+                "Benchmark YAML plan validation failed: --strict treats warnings as errors."
+            )
 
     if failed:
         ctx.exit(1)

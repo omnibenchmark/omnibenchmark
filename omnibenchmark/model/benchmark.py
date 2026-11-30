@@ -7,6 +7,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
+import yaml
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -29,7 +30,7 @@ from .diagnostics import (
     closest,
     did_you_mean,
     load_yaml_with_source_map,
-    locate,
+    locate_all,
     located_warnings,
 )
 from .params import Params
@@ -505,6 +506,9 @@ class Resources(BaseModel):
 class SoftwareEnvironment(DescribableEntity):
     """Software environment configuration."""
 
+    #: A plan may write the list as a mapping from id to environment.
+    keyed_by_id: ClassVar[bool] = True
+
     repository: Optional[Repository] = None
     conda: Optional[str] = Field(None, description="Conda environment file path")
     apptainer: Optional[str] = Field(
@@ -563,14 +567,43 @@ class SoftwareEnvironmentReference(BaseModel):
     )
 
 
+def plan_aliases(data: Any) -> Dict[str, str]:
+    """Paths the model sees, mapped to where the plan as written has them.
+
+    ``software_environments`` keyed by id becomes a list, and a ``gather``
+    mapping becomes a list of one.
+    """
+    if not isinstance(data, dict):
+        return {}
+    aliases: Dict[str, str] = {}
+    environments = data.get("software_environments")
+    if isinstance(environments, dict):
+        for index, env_id in enumerate(environments):
+            aliases[f"software_environments[{index}]"] = (
+                f"software_environments.{env_id}"
+            )
+    stages = data.get("stages")
+    for index, stage in enumerate(stages if isinstance(stages, list) else []):
+        if isinstance(stage, dict) and isinstance(stage.get("gather"), dict):
+            aliases[f"stages[{index}].gather[0]"] = f"stages[{index}].gather"
+    return aliases
+
+
 def _legacy_values_message(values: List[str]) -> str:
     """The deprecation for ``values: [--a, 1]``, with the dict form to write."""
-    pairs = list(zip(values[::2], values[1::2]))
-    if len(values) % 2 == 0 and all(k.startswith("--") for k, _ in pairs):
-        written = ", ".join(f"{k[2:]}: {v}" for k, v in pairs)
-        instead = f"write `{{{written}}}` instead"
-    else:
-        instead = "write the parameters as a mapping instead"
+    instead = "write the parameters as a mapping instead"
+    pairs = [(key[2:], value) for key, value in zip(values[::2], values[1::2])]
+    if len(values) % 2 == 0 and all(
+        key.startswith("--") and not value.startswith("--")
+        for key, value in zip(values[::2], values[1::2])
+    ):
+        written = "{" + ", ".join(f"{key}: {value}" for key, value in pairs) + "}"
+        try:
+            reads_back = list(yaml.safe_load(written)) == [key for key, _ in pairs]
+        except (yaml.YAMLError, TypeError):
+            reads_back = False
+        if reads_back:
+            instead = f"write `{written}` instead"
     return f"`values: [{', '.join(values)}]` is deprecated; {instead}."
 
 
@@ -1065,34 +1098,18 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 code="invalid-type",
             )
 
-        # The model sees these two reshaped; their paths resolve like the source.
-        aliases: Dict[str, str] = {}
+        source_map = source_map.with_aliases(plan_aliases(data))
 
         # Convert dict-style software_environments to list format
         if "software_environments" in data and isinstance(
             data["software_environments"], dict
         ):
             envs: List[Any] = []
-            for env_idx, (env_id, env_config) in enumerate(
-                data["software_environments"].items()
-            ):
+            for env_id, env_config in data["software_environments"].items():
                 if env_config is None or isinstance(env_config, dict):
                     env_config = {**(env_config or {}), "id": env_id}
                 envs.append(env_config)
-                aliases[f"software_environments[{env_idx}]"] = (
-                    f"software_environments.{env_id}"
-                )
             data["software_environments"] = envs
-
-        stages_data = data.get("stages") if isinstance(data, dict) else None
-        for stage_idx, stage in enumerate(
-            stages_data if isinstance(stages_data, list) else []
-        ):
-            if isinstance(stage, dict) and isinstance(stage.get("gather"), dict):
-                aliases[f"stages[{stage_idx}].gather[0]"] = (
-                    f"stages[{stage_idx}].gather"
-                )
-        source_map = source_map.with_aliases(aliases)
 
         # Generate parameter IDs for modules. These pre-walks reach the raw
         # YAML values before pydantic can reject them, so a null where a list
@@ -1299,9 +1316,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 model = cls.model_validate(data)
             return model, source_map
         except ValidationError as e:
-            e.diagnostics = [
-                locate(finding, source_map, yaml_file_path) for finding in e.messages
-            ]
+            e.diagnostics = locate_all(e.messages, source_map, yaml_file_path)
             raise
         except PydanticValidationError as e:
             # Convert Pydantic validation error to BenchmarkParseError with context
@@ -1676,9 +1691,19 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             token: Optional[str] = None,
             code: str = "invalid-value",
             suggestion: Optional[str] = None,
+            field: Optional[str] = None,
+            key: bool = False,
         ) -> None:
             errors.append(
-                Finding(message, path, token=token, code=code, suggestion=suggestion)
+                Finding(
+                    message,
+                    path,
+                    token=token,
+                    code=code,
+                    suggestion=suggestion,
+                    field=field,
+                    key=key,
+                )
             )
 
         # When exactly one software_environment is declared, auto-fill it for any
@@ -1949,6 +1974,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                             f"`provides` list or fix the key.",
                             f"stages[{i}].modules[{j}].provides",
                             token=label,
+                            key=True,
                             code="unknown-label",
                             suggestion=closest(label, sorted(declared)),
                         )
@@ -2006,6 +2032,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                         + ".",
                         f"stages[{i}].gather",
                         token=spec.group_by,
+                        field="group_by",
                         code="unknown-stage",
                         suggestion=closest(spec.group_by, sorted(stage_ids)),
                     )
@@ -2016,6 +2043,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                         f"reserved builtin label. Hint: rename the stage.",
                         f"stages[{i}].gather",
                         token=spec.group_by,
+                        field="group_by",
                         code="reserved-label",
                     )
 
@@ -2087,8 +2115,9 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         return errors
 
     def validate_execution_context(self, benchmark_dir: Path) -> None:
-        """Raise a ``ValidationError`` for ``execution_context_errors``."""
-        errors = self.execution_context_errors(benchmark_dir)
+        """Raise a ``ValidationError`` for what `ob run` checks after loading:
+        ``lineage_errors`` and ``execution_context_errors``."""
+        errors = self.lineage_errors() + self.execution_context_errors(benchmark_dir)
         if errors:
             raise ValidationError(errors)
 

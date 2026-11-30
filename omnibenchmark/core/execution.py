@@ -11,6 +11,7 @@ from omnibenchmark.core._paths import (
 
 from omnibenchmark.core import _graph as graph
 from omnibenchmark.model import Benchmark as BenchmarkModel, SoftwareBackendEnum
+from omnibenchmark.model.diagnostics import locate_all
 from omnibenchmark.model.validation import ValidationError
 from omnibenchmark.core._mc_output import format_mc_output
 
@@ -81,7 +82,9 @@ class BenchmarkExecution:
     def __init__(self, benchmark_yaml: Path, out_dir: Path = Path("out")):
         self.context = ExecutionContext(benchmark_yaml, out_dir)
 
-        self.model = BenchmarkModel.from_yaml(benchmark_yaml)
+        self.model, source_map = BenchmarkModel.from_yaml_with_source_map(
+            benchmark_yaml
+        )
 
         # Pydantic validates the model on load; these two need the whole plan
         # and the benchmark directory.
@@ -89,7 +92,9 @@ class BenchmarkExecution:
             self.context.directory
         )
         if errors:
-            raise ValidationError(errors)
+            error = ValidationError(errors)
+            error.diagnostics = locate_all(errors, source_map, benchmark_yaml)
+            raise error
 
         # Use DAGBuilder to construct the computational graph
         # TODO: why does the DAG needs out_dir?

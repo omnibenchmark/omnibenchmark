@@ -6,7 +6,7 @@ import re
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, List, Optional
+from typing import Iterator, List, Optional, Union
 
 import yaml
 from pydantic import ValidationError as PydanticValidationError
@@ -15,6 +15,7 @@ from omnibenchmark.core.validators import declared_validators, missing_scripts
 from omnibenchmark.logging import logger
 from omnibenchmark.model import Benchmark
 from omnibenchmark.model._unknown_keys import unknown_keys
+from omnibenchmark.model.benchmark import plan_aliases
 from omnibenchmark.model.diagnostics import (
     Diagnostic,
     Located,
@@ -24,6 +25,7 @@ from omnibenchmark.model.diagnostics import (
     join_path,
     load_yaml_with_source_map,
     locate,
+    locate_all,
     parent_path,
     warning_finding,
 )
@@ -118,23 +120,29 @@ def _with_unknown_keys(
     return diagnostics
 
 
-def _source_map(plan: Path, content: Optional[str]) -> Optional[SourceMap]:
+def _source_map(text: Optional[str]) -> Optional[SourceMap]:
     """The source map of a plan that failed to load, if it parses as YAML."""
-    try:
-        text = plan.read_text() if content is None else content
-        return load_yaml_with_source_map(text)[1]
-    except (OSError, yaml.YAMLError):
+    if text is None:
         return None
+    try:
+        data, source_map = load_yaml_with_source_map(text)
+    except yaml.YAMLError:
+        return None
+    return source_map.with_aliases(plan_aliases(data))
 
 
-def lint_plan(plan: Path, content: Optional[str] = None) -> List[Diagnostic]:
+def lint_plan(
+    plan: Path, content: Optional[Union[str, bytes]] = None
+) -> List[Diagnostic]:
     """All diagnostics for the plan at ``plan``, in the order they were found.
 
-    With ``content``, that text is checked as if saved at ``plan``.
+    With ``content``, that text (or UTF-8 bytes) is checked as if saved at
+    ``plan``.
     """
     diagnostics: List[Diagnostic] = []
     model: Optional[Benchmark] = None
     source_map: Optional[SourceMap] = None
+    text: Optional[str] = None
 
     with (
         warnings.catch_warnings(record=True) as caught,
@@ -142,11 +150,20 @@ def lint_plan(plan: Path, content: Optional[str] = None) -> List[Diagnostic]:
     ):
         warnings.simplefilter("always")
         try:
-            model, source_map = Benchmark.from_yaml_with_source_map(
-                plan, content=content
-            )
+            if content is None:
+                text = plan.read_text(encoding="utf-8")
+            else:
+                text = (
+                    content.decode("utf-8") if isinstance(content, bytes) else content
+                )
+            model, source_map = Benchmark.from_yaml_with_source_map(plan, content=text)
         except FileNotFoundError:
             diagnostics += _errors("Benchmark YAML file not found.", plan, "io")
+        except (OSError, UnicodeDecodeError) as e:
+            reason = "it is not UTF-8 text"
+            if isinstance(e, OSError):
+                reason = e.strerror or str(e)
+            diagnostics += _errors(f"Cannot read the plan: {reason}.", plan, "io")
         except yaml.YAMLError as e:
             diagnostics.append(from_yaml_error(e, plan))
         except BenchmarkParseError as e:
@@ -162,18 +179,18 @@ def lint_plan(plan: Path, content: Optional[str] = None) -> List[Diagnostic]:
 
         if model is not None:
             benchmark_dir = plan.parent.absolute()
-            diagnostics += [
-                locate(error, source_map, plan)
-                for error in model.lineage_errors()
-                + model.execution_context_errors(benchmark_dir)
-            ]
+            diagnostics += locate_all(
+                model.lineage_errors() + model.execution_context_errors(benchmark_dir),
+                source_map,
+                plan,
+            )
             for script in missing_scripts(declared_validators(model, benchmark_dir)):
                 diagnostics += _errors(
                     f"Validator script not found: {script}", plan, "missing-file"
                 )
 
     if source_map is None:
-        source_map = _source_map(plan, content)
+        source_map = _source_map(text)
     if source_map is not None:
         diagnostics = _with_unknown_keys(diagnostics, source_map, plan)
 

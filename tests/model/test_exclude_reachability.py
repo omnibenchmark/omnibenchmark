@@ -7,7 +7,10 @@ valid upstream lineage, so they would expand to zero nodes at run time.
 import textwrap
 from pathlib import Path
 
+import pytest
+
 from omnibenchmark.model import Benchmark
+from omnibenchmark.model.validation import ValidationError
 
 _HEADER = """
 id: t
@@ -85,8 +88,9 @@ def test_zero_node_module_is_flagged(tmp_path):
     assert "feat.out" in errors[0]
     assert "can never run" in errors[0]
     assert model.lineage_errors() == errors
-    # The file checks no longer carry it.
-    model.validate_execution_context(tmp_path)
+    assert model.execution_context_errors(tmp_path) == []
+    with pytest.raises(ValidationError, match="can never run"):
+        model.validate_execution_context(tmp_path)
 
 
 # A scatter below a node-grouped gather takes the gather's output plus an
