@@ -76,6 +76,27 @@ class Span:
             "end_column": self.end_column,
         }
 
+    def around(self, text: str) -> Optional[Span]:
+        """The part that is exactly ``text``, without quotes; None if it is not."""
+        if self.end_column is None or self.end_line not in (None, self.line):
+            return None
+        quotes = self.end_column - self.column - len(text)
+        if quotes not in (0, 2):
+            return None
+        pad = quotes // 2
+        return Span(self.line, self.column + pad, self.line, self.end_column - pad)
+
+
+@dataclass(frozen=True)
+class Fix:
+    """An edit that resolves a diagnostic: put ``text`` in place of ``span``."""
+
+    span: Span
+    text: str
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"range": self.span.to_dict(), "text": self.text}
+
 
 @dataclass(frozen=True)
 class Diagnostic:
@@ -86,6 +107,7 @@ class Diagnostic:
     file: Optional[Path] = None
     span: Optional[Span] = None
     suggestion: Optional[str] = None
+    fix: Optional[Fix] = None
 
     @property
     def is_error(self) -> bool:
@@ -100,6 +122,7 @@ class Diagnostic:
             "file": str(self.file) if self.file else None,
             "range": self.span.to_dict() if self.span else None,
             "suggestion": self.suggestion,
+            "fix": self.fix.to_dict() if self.fix else None,
         }
 
     def format_gcc(self) -> str:
@@ -144,10 +167,12 @@ class SourceMap:
         spans: Optional[Dict[str, Span]] = None,
         scalars: Optional[Dict[str, Tuple[str, Span]]] = None,
         keys: Optional[Dict[str, str]] = None,
+        key_spans: Optional[Dict[str, Span]] = None,
     ) -> None:
         self.spans: Dict[str, Span] = dict(spans or {})
         self.scalars: Dict[str, Tuple[str, Span]] = dict(scalars or {})
         self.keys: Dict[str, str] = dict(keys or {})
+        self.key_spans: Dict[str, Span] = dict(key_spans or {})
 
     def __contains__(self, path: str) -> bool:
         return path in self.spans
@@ -164,26 +189,31 @@ class SourceMap:
             current = parent_path(current)
         return None, None
 
-    def find(
-        self, path: str, token: str, nth: int = 0
-    ) -> Tuple[Optional[str], Optional[Span]]:
-        """The ``nth`` scalar, else key, equal to ``token`` at or below ``path``."""
+    def exact(self, path: str, token: str, nth: int = 0) -> Optional[Tuple[str, Span]]:
+        """The ``nth`` scalar, else key, equal to ``token`` at or below ``path``.
+
+        The span is that of the scalar or key alone.
+        """
         matches = [
             (candidate, span)
             for candidate, (text, span) in self.scalars.items()
             if text == token and _within(candidate, path)
         ] or [
-            (candidate, self.spans[candidate])
+            (candidate, self.key_spans[candidate])
             for candidate, key in self.keys.items()
             if key == token and _within(candidate, path)
         ]
-        if nth < len(matches):
-            return matches[nth]
-        return self.lookup(path)
+        return matches[nth] if nth < len(matches) else None
+
+    def find(
+        self, path: str, token: str, nth: int = 0
+    ) -> Tuple[Optional[str], Optional[Span]]:
+        """``exact``, falling back to the span of ``path``."""
+        return self.exact(path, token, nth) or self.lookup(path)
 
     def alias(self, path: str, source: str) -> None:
         """Resolve ``path`` and below like ``source``, for data reshaped before validation."""
-        for table in (self.spans, self.scalars, self.keys):
+        for table in (self.spans, self.scalars, self.keys, self.key_spans):
             for candidate in list(table):
                 if _within(candidate, source):
                     aliased = path + candidate[len(source) :]
@@ -198,6 +228,7 @@ class SourceMap:
         spans: Dict[str, Span] = {}
         scalars: Dict[str, Tuple[str, Span]] = {}
         keys: Dict[str, str] = {}
+        key_spans: Dict[str, Span] = {}
         if root is None:
             return cls(spans)
 
@@ -226,6 +257,9 @@ class SourceMap:
                         key_node.start_mark, end_mark(value_node)
                     )
                     keys[child] = key
+                    key_spans[child] = Span.from_marks(
+                        key_node.start_mark, key_node.end_mark
+                    )
                     visit(value_node, child)
             elif isinstance(node, yaml.SequenceNode):
                 for index, item in enumerate(node.value):
@@ -235,7 +269,7 @@ class SourceMap:
 
         spans[""] = Span.from_marks(root.start_mark, end_mark(root))
         visit(root, "")
-        return cls(spans, scalars, keys)
+        return cls(spans, scalars, keys, key_spans)
 
 
 def _within(candidate: str, path: str) -> bool:
@@ -265,6 +299,8 @@ class Located:
     code: str = "invalid"
     suggestion: Optional[str] = None
     span: Optional[Span] = None
+    #: What the suggestion replaces, when it is not the token.
+    edit: Optional[Span] = None
 
     def _locate(
         self,
@@ -345,12 +381,17 @@ def locate(
 ) -> Diagnostic:
     """A diagnostic for a str or a ``Finding``."""
     where = message if isinstance(message, Located) else Located()
+    full_path = join_path(base, where.path) or None
     if where.span is not None:
         path, span = where.path, where.span
     elif source_map is not None:
         path, span = resolve(where, source_map, base)
     else:
-        path, span = join_path(base, where.path) or None, None
+        path, span = full_path, None
+    edit = where.edit
+    if edit is None and source_map is not None and where.token is not None:
+        match = source_map.exact(full_path or "", where.token)
+        edit = match[1].around(where.token) if match else None
     return Diagnostic(
         severity=severity,
         message=str(message),
@@ -359,6 +400,7 @@ def locate(
         file=file,
         span=span,
         suggestion=where.suggestion,
+        fix=Fix(edit, where.suggestion) if edit and where.suggestion else None,
     )
 
 

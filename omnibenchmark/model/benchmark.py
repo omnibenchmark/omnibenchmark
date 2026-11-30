@@ -1811,6 +1811,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                     f"Stage '{stage.id}': over '{stage.over}' names no `foreach` "
                     f"capture; declared: {sorted(captures) or 'none'}.",
                     over,
+                    token=stage.over,
                     code="unknown-capture",
                     suggestion=closest(stage.over, sorted(captures)),
                 )

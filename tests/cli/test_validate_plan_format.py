@@ -170,6 +170,32 @@ class TestLocatedReferences:
         }
         assert d["suggestion"] == "counts"
 
+    def test_fix_replaces_the_id_alone(self, tmp_path):
+        bad = GOOD.replace("software_environment: host", 'software_environment: "hots"')
+        _, result = _run(tmp_path, bad, "--format", "json")
+        [d] = json.loads(result.output)["diagnostics"]
+        assert d["fix"] == {
+            "range": {"line": 11, "column": 40, "end_line": 11, "end_column": 44},
+            "text": "host",
+        }
+
+    def test_fix_for_an_unknown_key_keeps_its_value(self, tmp_path):
+        _, result = _run(
+            tmp_path, GOOD.replace("{description: h}", "{descr: h}"), "--format", "json"
+        )
+        [d] = json.loads(result.output)["diagnostics"]
+        assert d["range"]["end_column"] == 18
+        assert d["fix"] == {
+            "range": {"line": 7, "column": 10, "end_line": 7, "end_column": 15},
+            "text": "description",
+        }
+
+    def test_no_fix_without_a_suggestion(self, tmp_path):
+        bad = GOOD.replace("software_environment: host", "software_environment: zzz")
+        _, result = _run(tmp_path, bad, "--format", "json")
+        [d] = json.loads(result.output)["diagnostics"]
+        assert d["suggestion"] is None and d["fix"] is None
+
     def test_unknown_environment_underlines_the_value(self, tmp_path):
         _, diagnostics = _diagnostics(tmp_path, TWO_STAGES)
         d = next(d for d in diagnostics if d["code"] == "unknown-environment")

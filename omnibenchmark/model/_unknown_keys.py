@@ -101,15 +101,14 @@ def unknown_keys(root: type[BaseModel], source_map: SourceMap) -> List[Finding]:
             key = source_map.keys[child]
             if key not in known:
                 written = sorted(fields.values())
-                findings.append(
-                    Finding(
-                        f"Unknown key '{key}'{did_you_mean(key, written)}; "
-                        f"it is ignored.",
-                        child,
-                        code="unknown-key",
-                        suggestion=closest(key, written),
-                    )
+                finding = Finding(
+                    f"Unknown key '{key}'{did_you_mean(key, written)}; it is ignored.",
+                    child,
+                    code="unknown-key",
+                    suggestion=closest(key, written),
                 )
+                finding.edit = source_map.key_spans[child].around(key)
+                findings.append(finding)
         for name, key in fields.items():
             annotation = model.model_fields[name].annotation
             for written in {key, name}:

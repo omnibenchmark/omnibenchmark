@@ -113,6 +113,7 @@ def _with_unknown_keys(
             path=unknown.path,
             span=unknown.span,
             suggestion=finding.suggestion,
+            fix=unknown.fix,
         )
     return diagnostics
 

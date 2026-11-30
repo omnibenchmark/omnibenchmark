@@ -163,6 +163,7 @@ class TestDiagnostic:
             "file": None,
             "range": {"line": 1, "column": 2, "end_line": 1, "end_column": 4},
             "suggestion": None,
+            "fix": None,
         }
 
 
@@ -186,6 +187,17 @@ class TestFind:
         source_map.alias("envs[0]", "envs.py")
         assert source_map.get("envs[0].conda") == source_map.get("envs.py.conda")
 
+    def test_exact_is_the_key_alone(self):
+        _, source_map = load_yaml_with_source_map("envs:\n  py: {conda: e.yml}\n")
+        assert source_map.exact("envs", "py") == ("envs.py", Span(2, 3, 2, 5))
+        assert source_map.exact("envs", "zzz") is None
+
+    def test_around_drops_quotes(self):
+        assert Span(1, 4, 1, 9).around("abc") == Span(1, 5, 1, 8)
+        assert Span(1, 4, 1, 7).around("abc") == Span(1, 4, 1, 7)
+        assert Span(1, 4, 1, 12).around("abc") is None
+        assert Span(1, 4, 2, 7).around("abc") is None
+
     def test_nth_occurrence(self):
         _, source_map = load_yaml_with_source_map("a: [x, y, x]\n")
         assert source_map.find("", "x", nth=1)[0] == "a[2]"
@@ -204,6 +216,7 @@ class TestUnknownKeys:
         )
         assert finding.path == "stages[0].inptus"
         assert (finding.code, finding.suggestion) == ("unknown-key", "inputs")
+        assert finding.edit == Span(17, 5, 17, 11)
 
     def test_parameters_take_any_key(self):
         free = PLAN.replace("commit: abc}}", "commit: abc}, parameters: [{k: 1}]}")

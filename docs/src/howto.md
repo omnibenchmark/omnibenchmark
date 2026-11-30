@@ -293,7 +293,9 @@ The `json` output is `{"version": 1, "diagnostics": [...]}`. Each diagnostic
 has `severity`, `code`, `message`, `path` (the YAML path, e.g.
 `stages[1].modules[0].software_environment`), `file`, `range` (1-based
 `line`, `column`, `end_line`, `end_column`, end exclusive, or `null`) and
-`suggestion`, the closest valid id when one is close. `code` names the kind
+`suggestion`, the closest valid id when one is close, and `fix`, the edit that
+applies it: `{"range": ..., "text": ...}`, or `null`. The fix range covers the
+id or key alone, without quotes. `code` names the kind
 of finding, e.g. `unknown-input`, `unknown-environment`, `unknown-stage`,
 `missing-field`, `requires-api-version`, `yaml-syntax`;
 `ob validate plan --help` lists them all.

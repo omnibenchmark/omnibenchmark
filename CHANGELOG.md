@@ -6,6 +6,7 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 ## Unreleased
 
 - feat: `ob validate plan --format gcc|json` reports every finding with its location, code and suggested fix, for editors and CI (#439)
+- feat: the JSON findings carry a `fix`, the exact range and text of the suggested edit (#439)
 - feat: `ob validate plan --strict` fails on warnings (#439)
 - feat: `ob validate plan` warns about keys no field reads, such as `inptus:` (#439)
 - feat: `ob validate plan --ignore CODE` / `--select CODE` filter findings by code; `--ignore missing-file` skips the file system checks (#439)
