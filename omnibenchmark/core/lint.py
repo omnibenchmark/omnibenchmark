@@ -162,10 +162,11 @@ def lint_plan(plan: Path, content: Optional[str] = None) -> List[Diagnostic]:
 
         if model is not None:
             benchmark_dir = plan.parent.absolute()
-            try:
-                model.validate_execution_context(benchmark_dir)
-            except ValidationError as e:
-                diagnostics += [locate(m, source_map, plan) for m in e.messages]
+            diagnostics += [
+                locate(error, source_map, plan)
+                for error in model.lineage_errors()
+                + model.execution_context_errors(benchmark_dir)
+            ]
             for script in missing_scripts(declared_validators(model, benchmark_dir)):
                 diagnostics += _errors(
                     f"Validator script not found: {script}", plan, "missing-file"

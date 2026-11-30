@@ -84,6 +84,9 @@ def test_zero_node_module_is_flagged(tmp_path):
     assert "PCA/pc" in errors[0]
     assert "feat.out" in errors[0]
     assert "can never run" in errors[0]
+    assert model.lineage_errors() == errors
+    # The file checks no longer carry it.
+    model.validate_execution_context(tmp_path)
 
 
 # A scatter below a node-grouped gather takes the gather's output plus an

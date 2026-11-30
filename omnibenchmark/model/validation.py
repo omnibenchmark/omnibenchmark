@@ -257,7 +257,7 @@ class BenchmarkValidator:
         self._validate_software_environments(errors)
 
         # NOTE: the "diamond" input-join check is api-gated in detect_diamond_input_joins()
-        # and called (only for api < 0.7.0) from validate_execution_context(). From
+        # and called (only for api < 0.7.0) from Benchmark.lineage_errors(). From
         # api 0.7.0 a diamond is resolved as a fan-in join (`_select_input_bundles`
         # in cli/run.py, design 010 §5.2); older benchmarks are rejected up front.
 
@@ -272,7 +272,7 @@ class BenchmarkValidator:
         0.7.0 keep the old semantics, where the resolver linearises each stage
         onto a single upstream lineage and one branch falls out, surfacing only as
         an opaque "Could not resolve input <id>" at run time. This detects that
-        case so the gate (validate_execution_context, api < 0.7.0) can reject it
+        case so the gate (Benchmark.lineage_errors, api < 0.7.0) can reject it
         up front with an actionable message instead.
         """
         errors: List[str] = []

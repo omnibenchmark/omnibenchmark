@@ -2021,17 +2021,13 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             raise ValidationError(structural)
         return self
 
-    def validate_execution_context(self, benchmark_dir: Path) -> None:
-        """Validate execution context including file paths and environment availability.
+    def lineage_errors(self) -> List[Any]:
+        """Stages or modules that no lineage through the plan can reach.
 
-        ARCHITECTURAL WARNING: This method performs system-specific validation
-        that violates the principle of keeping models abstract and declarative.
-
-        TODO: Move this entire method to BenchmarkExecution class or a separate
-        validation layer. The model should only validate data structure and
-        logical consistency, not system state or file existence.
+        Checked by `ob validate plan` and `ob run`, not on load, so such a plan
+        can still be read and described.
         """
-        errors: List[str] = []
+        errors: List[Any] = []
 
         # Fan-in (diamond) input joins are gated on api >= 0.7.0 (design 010
         # §5.2). Below 0.7.0 the resolver linearises each stage onto one lineage
@@ -2042,15 +2038,29 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             errors.extend(self.detect_diamond_input_joins())
 
         errors.extend(self.detect_unsatisfiable_excludes())
+        return errors
 
-        # Validate software environment paths (if benchmark_dir provided)
+    def execution_context_errors(self, benchmark_dir: Path) -> List[Finding]:
+        """Environment definitions the backend needs that are absent on disk.
+
+        ARCHITECTURAL WARNING: This method performs system-specific validation
+        that violates the principle of keeping models abstract and declarative.
+
+        TODO: Move this to BenchmarkExecution class or a separate validation
+        layer. The model should only validate data structure and logical
+        consistency, not system state or file existence.
+        """
+        errors: List[Finding] = []
         if self.software_backend != SoftwareBackendEnum.host:
             for env_idx, env in enumerate(self.software_environments):
                 errors.extend(
                     self._validate_environment_path(env, env_idx, benchmark_dir)
                 )
+        return errors
 
-        # Raise error if any validation failed
+    def validate_execution_context(self, benchmark_dir: Path) -> None:
+        """Raise a ``ValidationError`` for ``execution_context_errors``."""
+        errors = self.execution_context_errors(benchmark_dir)
         if errors:
             raise ValidationError(errors)
 

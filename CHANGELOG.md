@@ -12,6 +12,7 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 - feat: `ob validate plan` warns about keys no field reads, such as `inptus:` (#439)
 - feat: `ob validate plan --ignore CODE` / `--select CODE` filter findings by code; `--ignore missing-file` skips the file system checks (#439)
 - feat: `ob validate plan --stdin-filename PATH` checks a plan read from stdin as if saved at PATH (#439)
+- refactor: `Benchmark.lineage_errors()` holds the exclude and fan-in checks; `validate_execution_context` only checks files (#439)
 - fix: `ob validate plan` and `ob run` report every rule a plan breaks, not only the first (#439)
 - fix: deprecation warnings from the plan point at the line that causes them (#439)
 - fix: the inconsistent parameter keys warning is a regular warning, so `ob validate plan` reports it, and the legacy `values:` warning shows the mapping to write (#439)
