@@ -1,11 +1,38 @@
 from datetime import datetime
+from enum import StrEnum
 import os
 from pathlib import Path
-from typing import Union
+from typing import Literal, Union, get_args
 from omnibenchmark.core import Benchmark, BenchmarkNode
 from omnibenchmark.model.benchmark import Repository
 from omnibenchmark.model.repo import get_repo_hash
 from abc import ABCMeta, abstractmethod
+
+
+ValidityCheck = Literal["all", "input_files_newer", "input_files_exist", "repo"]
+OutputFilter = Literal[
+    "none",
+    "valid",
+    "observed",
+    "empty",
+    "missing",
+    "invalid",
+    "input_files_newer",
+    "repo",
+]
+Aggregate = Literal["none", "any", "all"]
+
+
+class StageStatus(StrEnum):
+    """Per-stage status code printed by `ob status`."""
+
+    VALID = "."
+    EMPTY = "E"
+    MISSING = "M"
+    STALE = "I"  # stale, reason not resolved (full=False)
+    STALE_INPUT = "F"  # an input file is missing or newer than the outputs
+    STALE_REPO = "R"  # the module repo is newer than the outputs
+    UNKNOWN = "?"
 
 
 def n2f(bl: Union[bool, None]) -> bool:
@@ -198,7 +225,7 @@ class ExecutionPathStageFile:
         self.all_input_files_exist_cumulative: Union[bool, None] = None
 
     def output_is_valid(
-        self, type: str = "all", cumulative: bool = False
+        self, type: ValidityCheck = "all", cumulative: bool = False
     ) -> Union[bool, None]:
         """
         Check if the output file is valid based on the specified type.
@@ -230,7 +257,7 @@ class ExecutionPathStageFile:
             )
         else:
             raise ValueError(
-                "type must be either 'all', 'input_file_newer', 'input_files_exist' or 'repo'"
+                "type must be either 'all', 'input_files_newer', 'input_files_exist' or 'repo'"
             )
         return not n2f(is_invalid)
 
@@ -241,7 +268,7 @@ class ExecutionPathStageFile:
         return self.output_file_empty
 
     def get_output_file(
-        self, filter: str = "none", cumulative: bool = False
+        self, filter: OutputFilter = "none", cumulative: bool = False
     ) -> Union[str, None]:
         """
         Get the output file path based on the filter.
@@ -282,14 +309,14 @@ class ExecutionPathStageFile:
             )
         else:
             raise ValueError(
-                "filter must be either 'none', 'observed', 'missing', 'invalid', 'input_files_newer' or 'repo'"
+                "filter must be either 'none', 'valid', 'observed', 'empty', 'missing', 'invalid', 'input_files_newer' or 'repo'"
             )
         if do_return:
             return str(self.output_file_path)
         else:
             return None
 
-    def set_cumulative(self, type: str, val: bool):
+    def set_cumulative(self, type: ValidityCheck, val: bool):
         """
         Set the cumulative validity flags.
         Args:
@@ -383,7 +410,10 @@ class ExecutionPathStage:
             f.update()
 
     def output_is_valid(
-        self, type: str = "all", cumulative: bool = False, aggregate: str = "none"
+        self,
+        type: ValidityCheck = "all",
+        cumulative: bool = False,
+        aggregate: Aggregate = "none",
     ) -> list[Union[bool, None]]:
         """
         Check validity of output files based on the specified type and aggregation.
@@ -408,7 +438,7 @@ class ExecutionPathStage:
             else:
                 raise ValueError("aggregate must be either 'none', 'any' or 'all'")
 
-    def output_exists(self, aggregate: str = "none") -> list[bool]:
+    def output_exists(self, aggregate: Aggregate = "none") -> list[bool]:
         """
         Check existence of output files with specified aggregation.
         Args:
@@ -423,7 +453,7 @@ class ExecutionPathStage:
         else:
             raise ValueError("aggregate must be either 'none', 'any' or 'all'")
 
-    def output_is_empty(self, aggregate: str = "none") -> list[bool]:
+    def output_is_empty(self, aggregate: Aggregate = "none") -> list[bool]:
         """
         Check emptiness of output files with specified aggregation.
         Args:
@@ -438,7 +468,7 @@ class ExecutionPathStage:
         else:
             raise ValueError("aggregate must be either 'none', 'any' or 'all'")
 
-    def set_cumulative(self, type: str, val: bool):
+    def set_cumulative(self, type: ValidityCheck, val: bool):
         """
         Set the cumulative validity flags for all output files.
         Args:
@@ -449,7 +479,10 @@ class ExecutionPathStage:
             f.set_cumulative(type=type, val=val)
 
     def get_output_files(
-        self, filter: str = "none", cumulative: bool = False, remove_none: bool = True
+        self,
+        filter: OutputFilter = "none",
+        cumulative: bool = False,
+        remove_none: bool = True,
     ) -> list[str] | list[Union[str, None]]:
         """
         Get output files based on the filter and cumulative validity.
@@ -468,72 +501,35 @@ class ExecutionPathStage:
         else:
             return files
 
-    def dict_encode(self, full: bool = False, cumulative: bool = False) -> str:
+    def dict_encode(self, full: bool = False, cumulative: bool = False) -> StageStatus:
         """
         Encode the stage status as a single character code.
         Args:
-            full (bool): Whether to include full status information
+            full (bool): Resolve stale outputs into F (input) or R (repo)
             cumulative (bool): Whether to use cumulative validity
-        Returns:
-            str: Single character code representing the stage status
-                '.': all outputs valid
-                'E': empty outputs
-                'I': incomplete (some outputs invalid, 'F' or 'R')
-                'F': input files newer than outputs
-                'R': repo newer than outputs
-                'M': missing outputs
         """
-        output_exists = n2f(self.output_exists(aggregate="all")[0])
-        output_is_empty = n2f(self.output_is_empty(aggregate="all")[0])
-        if (
-            output_is_empty
-            and self.output_is_valid(
-                type="all", cumulative=cumulative, aggregate="all"
-            )[0]
-        ):
-            return "E"
-        if (
-            output_exists
-            and self.output_is_valid(
-                type="all", cumulative=cumulative, aggregate="all"
-            )[0]
-        ):
-            return "."
-        if (
-            not full
-            and output_exists
-            and not n2f(
+
+        def is_valid(check: ValidityCheck) -> bool:
+            return n2f(
                 self.output_is_valid(
-                    type="all", cumulative=cumulative, aggregate="all"
+                    type=check, cumulative=cumulative, aggregate="all"
                 )[0]
             )
-        ):
-            return "I"
-        if (
-            full
-            and output_exists
-            and not n2f(
-                self.output_is_valid(
-                    type="all", cumulative=cumulative, aggregate="all"
-                )[0]
-            )
-        ):
-            if not n2f(
-                self.output_is_valid(
-                    type="input_files_newer", cumulative=cumulative, aggregate="all"
-                )[0]
-            ):
-                return "F"
-            if not n2f(
-                self.output_is_valid(
-                    type="repo", cumulative=cumulative, aggregate="all"
-                )[0]
-            ):
-                return "R"
-        if not output_exists:
-            return "M"
-        else:
-            return "?"
+
+        valid = is_valid("all")
+        if valid and n2f(self.output_is_empty(aggregate="all")[0]):
+            return StageStatus.EMPTY
+        if not n2f(self.output_exists(aggregate="all")[0]):
+            return StageStatus.MISSING
+        if valid:
+            return StageStatus.VALID
+        if not full:
+            return StageStatus.STALE
+        if not is_valid("input_files_newer"):
+            return StageStatus.STALE_INPUT
+        if not is_valid("repo"):
+            return StageStatus.STALE_REPO
+        return StageStatus.UNKNOWN
 
 
 class ExecutionPath:
@@ -576,14 +572,14 @@ class ExecutionPath:
         """
         for i in range(len(self.stages)):
             if i == 0:
-                for t in ["all", "input_files_newer", "input_files_exist", "repo"]:
+                for t in get_args(ValidityCheck):
                     is_valid = self.exec_path[self.stages[i]].output_is_valid(
                         type=t, cumulative=False
                     )
                     is_valid_all = all(is_valid)
                     self.exec_path[self.stages[i]].set_cumulative(t, not is_valid_all)
             else:
-                for t in ["all", "input_files_newer", "input_files_exist", "repo"]:
+                for t in get_args(ValidityCheck):
                     is_valid = self.exec_path[self.stages[i]].output_is_valid(
                         type=t, cumulative=False
                     )
@@ -637,7 +633,7 @@ class ExecutionPath:
                 tmps1 += " "
         return tmps1, nmiss, is_failed_stage
 
-    def touch_outputs(self, type: str = "all", cumulative: bool = False):
+    def touch_outputs(self, type: ValidityCheck = "all", cumulative: bool = False):
         """
         Touch output files that are invalid based on the specified type.
         Args:
@@ -650,7 +646,7 @@ class ExecutionPath:
                     f.output_file.touch()
                     self.exec_path[st].update()
 
-    def remove_outputs(self, type: str = "all", cumulative: bool = False):
+    def remove_outputs(self, type: ValidityCheck = "all", cumulative: bool = False):
         """
         Remove output files that are invalid based on the specified type.
         Args:

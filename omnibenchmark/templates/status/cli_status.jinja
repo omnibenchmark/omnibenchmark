@@ -37,8 +37,8 @@ Missing result files:
     E: empty output files
     I: invalid output files
 {%- if show_incomplete_reason %}
-    R: repo timestamp older than output files
-    F: input file missing or timestamps older than output files
+    R: module repo newer than output files
+    F: input file missing or newer than output files
 {% endif %}
 {{ exec_paths_block }}
 {% endif %}
