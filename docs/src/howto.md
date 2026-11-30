@@ -298,6 +298,9 @@ of finding, e.g. `unknown-input`, `unknown-environment`, `unknown-stage`,
 `missing-field`, `requires-api-version`, `yaml-syntax`;
 `ob validate plan --help` lists them all.
 
+One run reports every rule the plan breaks. Rules that relate fields, such as
+an input naming an output, are checked once each field has a valid type.
+
 Keys that no field reads, such as `inptus:`, are `unknown-key` warnings
 (parameter keys are free-form and never reported). They are reported even
 when the plan fails to load; a misspelled required field, such as `idd:`,

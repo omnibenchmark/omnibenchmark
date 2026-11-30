@@ -285,20 +285,12 @@ class PlanWarning(UserWarning):
     """A warning about the plan; its message is usually a ``Finding``."""
 
 
-class PlanError(Located, ValueError):
-    """A located ``ValueError``; pydantic keeps it in the error's context."""
+class PlanError(ValueError):
+    """The rules a plan breaks; pydantic keeps it in the error's context."""
 
-    def __init__(
-        self,
-        message: str,
-        path: Optional[str] = None,
-        *,
-        token: Optional[str] = None,
-        code: str = "invalid",
-        suggestion: Optional[str] = None,
-    ) -> None:
-        super().__init__(message)
-        self._locate(path, token, code, suggestion)
+    def __init__(self, findings: List[Any]) -> None:
+        super().__init__("\n".join(str(finding) for finding in findings))
+        self.findings = list(findings)
 
 
 class Finding(Located, str):
@@ -351,7 +343,7 @@ def locate(
     base: str = "",
     severity: Severity = Severity.ERROR,
 ) -> Diagnostic:
-    """A diagnostic for a str, ``Finding`` or ``PlanError``."""
+    """A diagnostic for a str or a ``Finding``."""
     where = message if isinstance(message, Located) else Located()
     if where.span is not None:
         path, span = where.path, where.span

@@ -125,9 +125,10 @@ def _diagnostics_from_pydantic(
         loc = tuple(error.get("loc", ()))
         cause = (error.get("ctx") or {}).get("error")
         if isinstance(cause, PlanError):
-            diagnostics.append(
-                locate(cause, source_map, yaml_file_path, base=loc_to_path(loc))
-            )
+            diagnostics += [
+                locate(finding, source_map, yaml_file_path, base=loc_to_path(loc))
+                for finding in cause.findings
+            ]
             continue
         path, span = _locate(source_map, loc)
         if error.get("type") == "missing":

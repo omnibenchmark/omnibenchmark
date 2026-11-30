@@ -149,7 +149,13 @@ class BenchmarkValidator:
 
     def validate_model_structure(self) -> None:
         """Validate pure model structure without execution context."""
-        errors: List[str] = []
+        errors = self.model_structure_errors()
+        if errors:
+            raise ValidationError(errors)
+
+    def model_structure_errors(self) -> List[Any]:
+        """Every structural error: duplicate ids, bad paths, dangling references."""
+        errors: List[Any] = []
 
         # 1. Validate unique IDs
         stage_ids = [stage.id for stage in self.stages]  # type: ignore
@@ -252,9 +258,7 @@ class BenchmarkValidator:
         # api 0.7.0 a diamond is resolved as a fan-in join (`_select_input_bundles`
         # in cli/run.py, design 010 §5.2); older benchmarks are rejected up front.
 
-        # Raise error if any validation failed
-        if errors:
-            raise ValidationError(errors)
+        return errors
 
     def detect_diamond_input_joins(self) -> List[str]:
         """Return an error per stage that joins two divergent branches (a "diamond").

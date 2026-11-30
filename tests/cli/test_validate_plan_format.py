@@ -73,6 +73,20 @@ class TestJson:
         assert any("perhaps you meant 'counts'" in m for m in messages)
         assert any("'hots' is not declared" in m for m in messages)
 
+    def test_a_failing_rule_does_not_hide_the_others(self, tmp_path):
+        bad = GOOD.replace("0.3.0", "0.8.0").replace(
+            "software_environment: host", "software_environment: hots"
+        ) + (
+            "  - id: bad id\n    gather: {from: counts, group_by: dta}\n"
+            "    modules:\n"
+            "      - {id: g, software_environment: host, "
+            "repository: {url: https://example.org/r, commit: abc}}\n"
+            "    outputs:\n      - {id: all, path: all.json}\n"
+        )
+        _, result = _run(tmp_path, bad, "--format", "json")
+        codes = [d["code"] for d in json.loads(result.output)["diagnostics"]]
+        assert codes == ["invalid-id", "unknown-stage", "unknown-environment"]
+
     def test_warnings_are_diagnostics_not_output(self, tmp_path):
         # {dataset} is deprecated from api 0.5.0.
         deprecated = GOOD.replace("{module.id}.json", "{dataset}.json").replace(
