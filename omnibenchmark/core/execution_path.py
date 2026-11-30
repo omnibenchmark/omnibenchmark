@@ -191,7 +191,7 @@ class ExecutionPathStageFile:
         self.input_files_exist = [
             f.exists() and not f.is_empty() for f in self.input_files
         ]
-        self.all_input_files_exist = all(self.input_files_exist)
+        self.input_files_missing = not all(self.input_files_exist)
         self.input_files_timestamps = [
             f.get_timestamp() if self.input_files_exist[i] else None
             for i, f in enumerate(self.input_files)
@@ -222,7 +222,7 @@ class ExecutionPathStageFile:
         self.any_is_newer_cumulative: Union[bool, None] = None
         self.repo_is_newer_cumulative: Union[bool, None] = None
         self.input_file_is_newer_cumulative: Union[bool, None] = None
-        self.all_input_files_exist_cumulative: Union[bool, None] = None
+        self.input_files_missing_cumulative: Union[bool, None] = None
 
     def output_is_valid(
         self, type: ValidityCheck = "all", cumulative: bool = False
@@ -247,9 +247,9 @@ class ExecutionPathStageFile:
             )
         elif type == "input_files_exist":
             is_invalid = (
-                self.all_input_files_exist_cumulative
+                self.input_files_missing_cumulative
                 if cumulative
-                else self.all_input_files_exist
+                else self.input_files_missing
             )
         elif type == "repo":
             is_invalid = (
@@ -328,7 +328,7 @@ class ExecutionPathStageFile:
         elif type == "input_files_newer":
             self.input_file_is_newer_cumulative = val
         elif type == "input_files_exist":
-            self.all_input_files_exist_cumulative = val
+            self.input_files_missing_cumulative = val
         elif type == "repo":
             self.repo_is_newer_cumulative = val
         else:

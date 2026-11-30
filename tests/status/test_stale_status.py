@@ -130,3 +130,15 @@ def test_stale_input_file_reports_f_code(tmp_path):
     assert first_failed == "methods"
     assert status_dict["stages"]["methods"]["n_invalid"] == 1
     assert status_dict["stages"]["methods"]["n_invalid_input_file_is_newer"] == 1
+
+
+@pytest.mark.short
+def test_input_files_exist_check(tmp_path):
+    """The 'input_files_exist' check is valid iff all inputs are present."""
+    _, _, exec_path_dict = _setup_stale_upstream_repo(tmp_path)
+    methods = exec_path_dict[0].exec_path["methods"]
+    assert methods.output_is_valid(type="input_files_exist", aggregate="all") == [True]
+
+    (tmp_path / "out" / "data.D1" / "counts.txt").unlink()
+    methods.update()
+    assert methods.output_is_valid(type="input_files_exist", aggregate="all") == [False]
