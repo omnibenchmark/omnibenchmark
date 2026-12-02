@@ -246,6 +246,11 @@ entrypoints:
   default: entrypoint_data.py
 ```
 
+A script with a shebang runs directly. Without one, the interpreter comes from
+the extension (`python3` for `.py`, `Rscript` for `.R`, `bash` for `.sh`); any
+other script must be executable. Words before the script form a launcher that
+runs as written, e.g. `default: denet pca.py` runs `denet ./pca.py`.
+
 ### What a module receives
 
 Omnibenchmark calls the entrypoint with:

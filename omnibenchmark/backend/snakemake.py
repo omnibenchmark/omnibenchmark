@@ -187,6 +187,20 @@ def _foreach_dir(node: ResolvedNode) -> str:
     return pattern[: pattern.index(f"/{{{name}}}/")]
 
 
+def _invocation(module: ResolvedModule, script: str) -> str:
+    """Command line that runs the entrypoint script.
+
+    A launcher (``entrypoint: denet pca.py``) runs verbatim. Otherwise the
+    script runs directly, and the interpreter is prepended only as the
+    fallback for a script without a shebang.
+    """
+    if module.launcher:
+        return f"{module.launcher} {script}"
+    if module.has_shebang or not module.interpreter:
+        return script
+    return f"{module.interpreter} {script}"
+
+
 def _bash_var(name: str) -> str:
     """Turn an input flag name into a valid bash array variable name.
 
@@ -888,12 +902,7 @@ class SnakemakeGenerator:
 
         # Build command with backslash-continuations between parts.
         # --name is always the current module's own ID (spec §3.5 Reserved Parameters)
-        # TODO: do not assume python3, only if .py maybe?
-        if node.module.has_shebang:
-            cmd = ["./{params.entrypoint}"]
-        else:
-            interpreter = node.module.interpreter or "python3"
-            cmd = [f"{interpreter} {{params.entrypoint}}"]
+        cmd = [_invocation(node.module, "./{params.entrypoint}")]
 
         # Determine the value for --name parameter
         # BUG WORKAROUND (API <= 0.4): Legacy modules have a design flaw where they
@@ -1058,11 +1067,8 @@ class SnakemakeGenerator:
 
         # Build the multi-line command.  Continuation args are indented 4 extra
         # spaces relative to the entrypoint line so they visually align.
-        if node.module.has_shebang:
-            lines.append("$MODULE_DIR/{params.entrypoint} \\\\")
-        else:
-            interpreter = node.module.interpreter or "python3"
-            lines.append(f"{interpreter} $MODULE_DIR/{{params.entrypoint}} \\\\")
+        run = _invocation(node.module, "$MODULE_DIR/{params.entrypoint}")
+        lines.append(f"{run} \\\\")
 
         # Gather args: each on its own continuation line, 4 extra spaces.
         # Array expansion: ${{var[@]}} in the Snakefile so Snakemake unescapes {{ → {

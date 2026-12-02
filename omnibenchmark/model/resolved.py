@@ -189,6 +189,9 @@ class ResolvedModule:
     interpreter: Optional[str] = (
         None  # Interpreter to use if no shebang (python3, Rscript, bash)
     )
+    # Command words before the script in the entrypoint (e.g. "denet" in
+    # "denet pca.py"); prepended verbatim to the invocation.
+    launcher: Optional[str] = None
 
     # Development flag
     dirty: bool = False
@@ -346,6 +349,7 @@ class ResolvedNode:
                 "commit": self.module.commit,
                 "module_dir": str(self.module.module_dir),
                 "entrypoint": str(self.module.entrypoint),
+                "launcher": self.module.launcher,
                 "software_environment_id": self.module.software_environment_id,
                 "resolved_environment": {
                     "backend_type": self.module.resolved_environment.backend_type.value,
@@ -464,6 +468,7 @@ class ResolvedMetricCollector:
                 "commit": self.module.commit,
                 "module_dir": str(self.module.module_dir),
                 "entrypoint": str(self.module.entrypoint),
+                "launcher": self.module.launcher,
                 "software_environment_id": self.module.software_environment_id,
                 "resolved_environment": {
                     "backend_type": self.module.resolved_environment.backend_type.value,

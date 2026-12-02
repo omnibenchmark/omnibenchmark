@@ -283,8 +283,34 @@ class TestSnakemakeGeneratorEdgeCases:
         )
 
         content = output_path.read_text()
-        # Should default to python3
-        assert "python3" in content
+        # No interpreter: the entrypoint runs directly, python3 is not assumed
+        assert "./{params.entrypoint}" in content
+        assert "python3" not in content
+
+    def test_launcher_runs_verbatim(self, tmp_path, generator):
+        """`entrypoint: denet pca.py` runs verbatim, no interpreter injected."""
+        module = ResolvedModule(
+            repository_url="https://github.com/test/repo.git",
+            commit="abc123",
+            module_dir=Path(".modules/abc123"),
+            entrypoint=Path("pca.py"),
+            software_environment_id="test",
+            interpreter="python3",
+            launcher="denet",
+        )
+        node = ResolvedNode(
+            id="test-node",
+            stage_id="test",
+            module_id="test",
+            param_id="default",
+            module=module,
+            outputs=["output.json"],
+        )
+        output_path = tmp_path / "Snakefile"
+        generator.generate_snakefile(nodes=[node], output_path=output_path)
+        content = output_path.read_text()
+        assert "denet ./{params.entrypoint}" in content
+        assert "python3" not in content
 
     def test_multiple_nodes_same_stage(self, tmp_path, generator, minimal_module):
         """Test multiple nodes from same stage."""

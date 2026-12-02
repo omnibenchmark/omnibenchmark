@@ -51,5 +51,7 @@ def save_metadata(
                 f.write(f"  Repository: {node.module.repository_url}\n")
                 f.write(f"  Commit: {node.module.commit}\n")
                 f.write(f"  Module dir: {node.module.module_dir}\n")
-                f.write(f"  Entrypoint: {node.module.entrypoint}\n")
+                launcher = node.module.launcher
+                command = f"{launcher} " if launcher else ""
+                f.write(f"  Entrypoint: {command}{node.module.entrypoint}\n")
                 f.write("\n")
