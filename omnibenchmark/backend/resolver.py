@@ -15,6 +15,7 @@ and concrete execution entities (ResolvedModule, ResolvedNode).
 """
 
 import logging
+import shlex
 import shutil
 import threading
 from pathlib import Path
@@ -295,8 +296,15 @@ class ModuleResolver:
         except ValueError as e:
             raise RuntimeError(str(e)) from e
 
-        # Entrypoint is relative to module_dir
-        entrypoint_path = Path(entrypoint)
+        # Entrypoint is relative to module_dir. Leading words are a launcher
+        # command (e.g. "denet pca.py"); the last word is the script.
+        try:
+            *launcher_words, script = shlex.split(str(entrypoint))
+        except ValueError as e:
+            raise RuntimeError(
+                f"Invalid entrypoint {entrypoint!r} in module '{module_id}': {e}"
+            ) from e
+        entrypoint_path = Path(script)
 
         # Make ALL entrypoints in this checkout executable, not just the one
         # being resolved. A single repo/commit is shared across every module
@@ -337,6 +345,7 @@ class ModuleResolver:
             resolved_environment=resolved_env_path,
             has_shebang=has_shebang,
             interpreter=interpreter,
+            launcher=shlex.join(launcher_words) or None,
             dirty=_is_local and dirty,
         )
 
@@ -431,9 +440,6 @@ class ModuleResolver:
             interpreter = "Rscript"
         elif entrypoint_str.endswith(".sh"):
             interpreter = "bash"
-        else:
-            # Default fallback
-            interpreter = "python3"
 
         return has_shebang, interpreter
 
@@ -683,7 +689,13 @@ class ModuleResolver:
         import stat
 
         for entrypoint in self._list_entrypoints(module_dir):
-            entrypoint_full_path = module_dir / entrypoint
+            try:
+                words = shlex.split(entrypoint)
+            except ValueError:
+                continue
+            if not words:
+                continue
+            entrypoint_full_path = module_dir / words[-1]
             if entrypoint_full_path.exists():
                 entrypoint_full_path.chmod(
                     entrypoint_full_path.stat().st_mode | stat.S_IEXEC

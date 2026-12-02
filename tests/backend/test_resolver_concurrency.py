@@ -150,7 +150,9 @@ def _init_multi_entrypoint_repo(repo_dir: Path) -> None:
     repo_dir.mkdir(parents=True, exist_ok=True)
     (repo_dir / "omnibenchmark.yaml").write_text(
         "entrypoints:\n  select: select.R\n  integrate: integrate.R\n"
+        "  pca-prof: denet pca.py\n"
     )
+    (repo_dir / "pca.py").write_text("print('pca')\n")
     (repo_dir / "select.R").write_text("#!/usr/bin/env Rscript\ncat('select')\n")
     (repo_dir / "integrate.R").write_text("#!/usr/bin/env Rscript\ncat('integrate')\n")
     (repo_dir / "select.R").chmod(0o644)
@@ -224,3 +226,32 @@ class TestEntrypointExecutableBit:
         assert _is_executable(
             checkout / "select.R"
         ), "sibling entrypoint sharing the checkout must also be executable"
+
+    def test_launcher_entrypoint_splits_off_the_script(
+        self, tmp_path: Path, multi_entrypoint_repo: Path
+    ) -> None:
+        """`denet pca.py`: `denet` is the launcher, `pca.py` the script."""
+        resolver = ModuleResolver(
+            work_base_dir=tmp_path / "work",
+            output_dir=tmp_path / "out",
+        )
+        module = Module(
+            id="pca",
+            repository=Repository(
+                url=str(multi_entrypoint_repo),
+                commit="main",
+                entrypoint="pca-prof",
+            ),
+            software_environment="env",
+        )
+
+        resolved = resolver.resolve(
+            module=module,
+            module_id=module.id,
+            software_environment_id="env",
+            dirty=True,
+        )
+
+        assert resolved.launcher == "denet"
+        assert resolved.entrypoint == Path("pca.py")
+        assert _is_executable(self._checkout_dir(tmp_path / "work") / "pca.py")

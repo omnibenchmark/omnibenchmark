@@ -930,14 +930,14 @@ class TestEntrypointInvocationContract:
         )
         node = _make_node(module=module, outputs=["out/s/m/default/r.csv"])
         out = _capture(_gen()._write_node_rule, node)
-        assert "Rscript {params.entrypoint}" in out
-        assert "./{params.entrypoint}" not in out
+        assert "Rscript ./{params.entrypoint}" in out
 
-    def test_regular_no_shebang_no_interpreter_defaults_python3(self):
+    def test_regular_no_shebang_no_interpreter_executes_directly(self):
         module = _make_module(entrypoint="run", has_shebang=False, interpreter=None)
         node = _make_node(module=module, outputs=["out/s/m/default/r.csv"])
         out = _capture(_gen()._write_node_rule, node)
-        assert "python3 {params.entrypoint}" in out
+        assert "./{params.entrypoint}" in out
+        assert "python3" not in out
 
     def test_gather_shebang_executes_directly(self):
         module = _make_module(entrypoint="integrate.R", has_shebang=True)
