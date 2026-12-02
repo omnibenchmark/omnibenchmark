@@ -449,11 +449,12 @@ class TestWriteNodeRuleExec:
         out = _capture(_gen()._write_node_rule, node)
         assert "Rscript" in out
 
-    def test_no_shebang_no_interpreter_defaults_python3(self):
+    def test_no_shebang_no_interpreter_executes_directly(self):
         module = _make_module(has_shebang=False, interpreter=None)
         node = _make_node(module=module, outputs=["out/stage1/mod1/default/result.csv"])
         out = _capture(_gen()._write_node_rule, node)
-        assert "python3" in out
+        assert "./{params.entrypoint}" in out
+        assert "python3" not in out
 
     def test_inputs_resolved_to_absolute(self):
         node = _make_node(
