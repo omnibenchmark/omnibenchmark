@@ -3,6 +3,16 @@
 This document records all notable changes to `omnibenchmark`.
 This project adheres to [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [0.8.1](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.0...v0.8.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **describe:** readable node labels in dot export ([ff75f44](https://github.com/omnibenchmark/omnibenchmark/commit/ff75f44533f8e2d78547c70b1f6c9f34cc4d4c22)), closes [#207](https://github.com/omnibenchmark/omnibenchmark/issues/207)
+* **run:** support launcher commands in entrypoints, stop assuming python3 ([1dbdd23](https://github.com/omnibenchmark/omnibenchmark/commit/1dbdd23be9e1a312b2d6e9943745746ee99686ed))
+* **status:** 'input_files_exist' check reported valid when inputs were missing ([fc354b1](https://github.com/omnibenchmark/omnibenchmark/commit/fc354b15e696f6a1ff213110963ac7d5de490a0f))
+* **status:** report 'R' for repo-stale outputs and propagate cumulative invalid counts ([03a5c35](https://github.com/omnibenchmark/omnibenchmark/commit/03a5c35956a981ef7c5276a4a7136f1c380d33d1))
+
 ## [0.8.0](https://github.com/omnibenchmark/omnibenchmark/releases/tag/v0.8.0) (Nov 26th 2026)
 
 - feat: `ob describe plan [--json]` prints a plan's identity (#414)
