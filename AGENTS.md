@@ -91,12 +91,11 @@ pixi run lint                            # lint (ruff)
 ### Type Checking
 
 ```bash
-pixi run typecheck                       # pyright
+pixi run typecheck                       # ty (config in ty.toml)
 ```
 
-- **Strict** type checking: `omnibenchmark/dag/`, `omnibenchmark/model/`
-- **Standard** type checking: all other modules
-- `omnibenchmark/io/` has type checking relaxed (known debt — needs fixes)
+- Checks all of `omnibenchmark/`; warnings fail the run (`error-on-warning`).
+- Suppress with `# ty: ignore[rule]`, not `# type: ignore[code]`: ty doesn't honor mypy/pyright codes.
 
 ### Documentation
 
@@ -145,7 +144,7 @@ cd docs/ && mkdocs serve                 # live preview at localhost:8000
 2. **Execution logic**: Edit `omnibenchmark/benchmark/benchmark.py` or add a helper in `benchmark/`.
 3. **CLI exposure**: Add a file in `omnibenchmark/cli/` and register in `main.py`.
 4. **Tests**: Add tests in `tests/{module}/test_{feature}.py`. Mirror the package structure.
-5. **Type check**: `pyright omnibenchmark/` — zero new errors.
+5. **Type check**: `pixi run typecheck` — zero diagnostics.
 6. **Format/lint**: `ruff check --fix && ruff format`.
 
 ---

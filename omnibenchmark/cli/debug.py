@@ -1,5 +1,5 @@
 from functools import wraps
-from typing import TypeVar, Union, cast
+from typing import TypeVar, Union
 
 import click
 
@@ -23,7 +23,7 @@ def add_debug_option(cmd: T) -> T:
                     help="Enable debug mode",
                 ),
             )
-        return cast(T, cmd)
+        return cmd
 
     # For functions that will become commands/groups
     @click.option(

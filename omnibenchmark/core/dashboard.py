@@ -87,7 +87,7 @@ def _parse_metrics(
     """
     # First pass: assign measurement numbers per (module, dataset) pair
     module_dataset_counts: Dict[tuple, int] = {}
-    row_assignments = []
+    row_assignments: List[Dict[str, Any]] = []
 
     for idx, row in enumerate(df):
         module_name = str(row[id_col])

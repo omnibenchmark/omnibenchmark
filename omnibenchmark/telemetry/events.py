@@ -113,14 +113,16 @@ class Span:
 
         all_attrs = self.attributes + extra_attrs
 
-        span = {
+        status: dict[str, Any] = {"code": int(self.status)}
+        if self.status_message:
+            status["message"] = self.status_message
+
+        span: dict[str, Any] = {
             "traceId": self.trace_id,
             "spanId": self.span_id,
             "name": self.name,
             "kind": int(self.kind),
-            "status": {
-                "code": int(self.status),
-            },
+            "status": status,
             "attributes": [a.to_otlp() for a in all_attrs],
         }
 
@@ -132,9 +134,6 @@ class Span:
 
         if self.end_time_ns:
             span["endTimeUnixNano"] = str(self.end_time_ns)
-
-        if self.status_message:
-            span["status"]["message"] = self.status_message
 
         if self.events:
             span["events"] = [e.to_otlp() for e in self.events]

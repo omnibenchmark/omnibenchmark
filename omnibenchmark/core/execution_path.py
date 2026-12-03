@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 import os
 from pathlib import Path
-from typing import Literal, Union, get_args
+from typing import Any, Literal, Union, get_args
 from omnibenchmark.core import Benchmark, BenchmarkNode
 from omnibenchmark.model.benchmark import Repository
 from omnibenchmark.model.repo import get_repo_hash
@@ -69,10 +69,10 @@ class ArtifactFile(metaclass=ABCMeta):
 
 
 class LocalArtifactFile(ArtifactFile):
+    file_path: Path
+
     def __init__(self, file_path: Union[str, Path]):
-        if isinstance(file_path, str):
-            file_path = Path(file_path)
-        self.file_path = file_path
+        self.file_path = Path(file_path)
 
     def exists(self):
         return self.file_path.is_file()
@@ -482,24 +482,19 @@ class ExecutionPathStage:
         self,
         filter: OutputFilter = "none",
         cumulative: bool = False,
-        remove_none: bool = True,
-    ) -> list[str] | list[Union[str, None]]:
+    ) -> list[str]:
         """
         Get output files based on the filter and cumulative validity.
         Args:
             filter (str): One of 'none', 'observed','empty', 'missing', 'invalid',
                 'input_files_newer', 'repo'
             cumulative (bool): Whether to use cumulative validity
-            remove_none (bool): Whether to remove None values from the result
         """
         files = [
             f.get_output_file(filter=filter, cumulative=cumulative)
             for f in self.output_stage_files
         ]
-        if remove_none:
-            return [f for f in files if f is not None]
-        else:
-            return files
+        return [f for f in files if f is not None]
 
     def dict_encode(self, full: bool = False, cumulative: bool = False) -> StageStatus:
         """
@@ -633,40 +628,14 @@ class ExecutionPath:
                 tmps1 += " "
         return tmps1, nmiss, is_failed_stage
 
-    def touch_outputs(self, type: ValidityCheck = "all", cumulative: bool = False):
-        """
-        Touch output files that are invalid based on the specified type.
-        Args:
-            type (str): One of 'all', 'input_files_newer', 'input_files_exist', 'repo'
-            cumulative (bool): Whether to use cumulative validity
-        """
-        for st in self.stages:
-            for f in self.exec_path[st].output_stage_files:
-                if not f.output_is_valid(type=type, cumulative=cumulative):
-                    f.output_file.touch()
-                    self.exec_path[st].update()
-
-    def remove_outputs(self, type: ValidityCheck = "all", cumulative: bool = False):
-        """
-        Remove output files that are invalid based on the specified type.
-        Args:
-            type (str): One of 'all', 'input_files_newer', 'input_files_exist', 'repo'
-            cumulative (bool): Whether to use cumulative validity
-        """
-        for st in self.stages:
-            for f in self.exec_path[st].output_stage_files:
-                if not f.output_is_valid(type=type, cumulative=cumulative):
-                    if f.output_file.is_file():
-                        f.output_file.unlink()
-                    self.exec_path[st].update()
-
     def remove_logs(self):
         """
         Remove the log file for all stages.
         """
         for st in self.stages:
-            if self.exec_path[st].log and self.exec_path[st].log.is_file():
-                self.exec_path[st].log.unlink()
+            log = self.exec_path[st].log
+            if log and log.is_file():
+                log.unlink()
 
 
 # repo_timestamps_all = get_module_timestamps(b)
@@ -724,7 +693,7 @@ class ExecutionPathSet:
         and information about observed, missing, and invalid files as values.
         """
         self.filedict_is_cumulative = cumulative
-        filedict = {
+        filedict: dict[str, dict[Any, dict[str, Any]]] = {
             st: {
                 nd: {
                     "output_files": set(),

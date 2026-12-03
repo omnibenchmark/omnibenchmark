@@ -15,7 +15,7 @@ from typing import List, Optional, Dict, Any
 
 from dulwich import porcelain
 from dulwich.errors import NotGitRepository
-from dulwich.objects import Commit
+from dulwich.objects import Blob, Commit, Tree
 from dulwich.repo import Repo
 from typing import cast as _cast
 
@@ -132,17 +132,21 @@ class GitAwareBenchmarkVersionManager(BenchmarkVersionManager):
             parts = str(self.relative_yaml_path).split("/")
             obj = tree
             for part in parts:
+                if not isinstance(obj, Tree):
+                    return None
                 part_bytes = part.encode()
                 # tree items: (mode, name, sha)
                 found = False
-                for item in obj.items():  # type: ignore[union-attr]
+                for item in obj.items():
                     if item.path == part_bytes:
                         obj = self.repo[item.sha]
                         found = True
                         break
                 if not found:
                     return None
-            return obj.data.decode("utf-8")  # type: ignore[union-attr]
+            if not isinstance(obj, Blob):
+                return None
+            return obj.data.decode("utf-8")
         except Exception:
             return None
 

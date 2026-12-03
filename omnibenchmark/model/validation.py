@@ -116,15 +116,15 @@ class BenchmarkValidator:
 
         # 1. Validate unique IDs
         stage_ids = [stage.id for stage in self.stages]  # type: ignore
-        duplicate_stage_ids = _find_duplicate_ids(stage_ids)  # type: ignore
+        duplicate_stage_ids = _find_duplicate_ids(stage_ids)
         if duplicate_stage_ids:
             errors.append(
                 f"Found duplicate stage ids: {', '.join(duplicate_stage_ids)}"
             )
 
         all_modules = self.get_modules()  # type: ignore
-        module_ids = list(all_modules.keys())  # type: ignore
-        duplicate_module_ids = _find_duplicate_ids(module_ids)  # type: ignore
+        module_ids = list(all_modules.keys())
+        duplicate_module_ids = _find_duplicate_ids(module_ids)
         if duplicate_module_ids:
             errors.append(
                 f"Found duplicate module ids: {', '.join(duplicate_module_ids)}"
@@ -137,39 +137,39 @@ class BenchmarkValidator:
         # check only ever sees unique keys. Do not "fix" it into a real
         # uniqueness check — it would break gather.
         all_outputs = self.get_outputs()  # type: ignore
-        output_ids = list(all_outputs.keys())  # type: ignore
-        duplicate_output_ids = _find_duplicate_ids(output_ids)  # type: ignore
+        output_ids = list(all_outputs.keys())
+        duplicate_output_ids = _find_duplicate_ids(output_ids)
         if duplicate_output_ids:
             errors.append(
                 f"Found duplicate output ids: {', '.join(duplicate_output_ids)}"
             )
 
         # 2. Validate output file paths are relative
-        for output in all_outputs.values():  # type: ignore
-            if output.path.strip() == "":  # type: ignore
-                errors.append(f"Output path for file {output.id} is empty")  # type: ignore
-            if os.path.isabs(output.path):  # type: ignore
+        for output in all_outputs.values():
+            if output.path.strip() == "":
+                errors.append(f"Output path for file {output.id} is empty")
+            if os.path.isabs(output.path):
                 errors.append(
-                    f"Output path for file {output.id} must be relative, not absolute: {output.path}"  # type: ignore
+                    f"Output path for file {output.id} must be relative, not absolute: {output.path}"
                 )
 
         # 3. Validate stage inputs reference valid outputs
         for stage in self.stages:  # type: ignore
-            if stage.inputs:  # type: ignore
-                for input_collection in stage.inputs:  # type: ignore
-                    for input_id in input_collection.entries:  # type: ignore
+            if stage.inputs:
+                for input_collection in stage.inputs:
+                    for input_id in input_collection.entries:
                         if input_id not in output_ids:
                             errors.append(
-                                f"Input with id '{input_id}' in stage '{stage.id}' is not valid"  # type: ignore
+                                f"Input with id '{input_id}' in stage '{stage.id}' is not valid"
                                 + _did_you_mean(input_id, output_ids)
                             )
-            for spec in stage.gather or []:  # type: ignore
+            for spec in stage.gather or []:
                 producers = self.get_stages_by_output(spec.from_)  # type: ignore
-                if not any(p.id != stage.id for p in producers):  # type: ignore
+                if not any(p.id != stage.id for p in producers):
                     errors.append(
-                        f"Stage '{stage.id}' gathers from output id '{spec.from_}', "  # type: ignore
+                        f"Stage '{stage.id}' gathers from output id '{spec.from_}', "
                         f"which no other stage produces"
-                        + _did_you_mean(spec.from_, output_ids)  # type: ignore
+                        + _did_you_mean(spec.from_, output_ids)
                     )
 
         # 4. Validate that software environment references exist
@@ -200,23 +200,23 @@ class BenchmarkValidator:
 
         output_producer: Dict[str, str] = {}
         for stage in self.stages:  # type: ignore
-            for output in stage.outputs:  # type: ignore
-                output_producer.setdefault(output.id, stage.id)  # type: ignore
+            for output in stage.outputs:
+                output_producer.setdefault(output.id, stage.id)
 
         # Direct input-producing stages for each stage (deduplicated, order kept).
         direct_producers: Dict[str, List[str]] = {}
         for stage in self.stages:  # type: ignore
             producers: List[str] = []
-            for input_collection in stage.inputs or []:  # type: ignore
-                for input_id in input_collection.entries:  # type: ignore
+            for input_collection in stage.inputs or []:
+                for input_id in input_collection.entries:
                     producer = output_producer.get(input_id)
                     if (
                         producer is not None
-                        and producer != stage.id  # type: ignore
+                        and producer != stage.id
                         and producer not in producers
                     ):
                         producers.append(producer)
-            direct_producers[stage.id] = producers  # type: ignore
+            direct_producers[stage.id] = producers
 
         def _is_upstream(ancestor: str, descendant: str) -> bool:
             """True if *ancestor* produces (transitively) an input of *descendant*."""
@@ -233,14 +233,14 @@ class BenchmarkValidator:
             return False
 
         for stage in self.stages:  # type: ignore
-            producers = direct_producers[stage.id]  # type: ignore
+            producers = direct_producers[stage.id]
             reported = False
             for i in range(len(producers)):
                 for j in range(i + 1, len(producers)):
                     left, right = producers[i], producers[j]
                     if not (_is_upstream(left, right) or _is_upstream(right, left)):
                         errors.append(
-                            f"Stage '{stage.id}' collects inputs from stages "  # type: ignore
+                            f"Stage '{stage.id}' collects inputs from stages "
                             f"'{left}' and '{right}', which are on divergent branches "
                             f"(neither is upstream of the other). Joining branches in "
                             f"one stage requires api_version ≥ 0.7.0; bump the "
@@ -285,7 +285,7 @@ class BenchmarkValidator:
         # exclude relation (symmetric in effect, matching is_lineage_excluded)
         excludes: Dict[str, set] = {}
         for stage in stages:
-            for module in stage.modules:  # type: ignore
+            for module in stage.modules:
                 declared = self.get_module_excludes(module.id)  # type: ignore
                 if declared:
                     excludes[module.id] = set(declared)
@@ -296,23 +296,22 @@ class BenchmarkValidator:
         # output id -> producing stage id (first declarer)
         output_stage: Dict[str, str] = {}
         for stage in stages:
-            for output in stage.outputs:  # type: ignore
-                output_stage.setdefault(output.id, stage.id)  # type: ignore
+            for output in stage.outputs:
+                output_stage.setdefault(output.id, stage.id)
 
-        stage_by_id = {stage.id: stage for stage in stages}  # type: ignore
+        stage_by_id = {stage.id: stage for stage in stages}
 
         def input_groups(stage) -> List[List[str]]:
-            return [ic.entries for ic in (stage.inputs or [])]  # type: ignore
+            return [ic.entries for ic in (stage.inputs or [])]
 
         def gather_ids(stage) -> List[str]:
-            return [spec.from_ for spec in (stage.gather or [])]  # type: ignore
+            return [spec.from_ for spec in (stage.gather or [])]
 
         from omnibenchmark.model.benchmark import APIVersion
 
         def node_grouped(stage) -> bool:
             return self.api_version >= APIVersion.V0_8_0 and all(  # type: ignore
-                spec.group_by
-                for spec in stage.gather  # type: ignore
+                spec.group_by for spec in stage.gather
             )
 
         def producer_stage_ids(stage) -> set:
@@ -320,21 +319,21 @@ class BenchmarkValidator:
             for group in input_groups(stage) + [gather_ids(stage)]:
                 for input_id in group:
                     producer = output_stage.get(input_id)
-                    if producer is not None and producer != stage.id:  # type: ignore
+                    if producer is not None and producer != stage.id:
                         result.add(producer)
             return result
 
         # Topologically order stages (producers before consumers). Kahn-style;
         # bail out on a cycle (reported elsewhere) to avoid spurious errors.
-        deps = {stage.id: producer_stage_ids(stage) for stage in stages}  # type: ignore
+        deps = {stage.id: producer_stage_ids(stage) for stage in stages}
         order: List[str] = []
         placed: set = set()
         while len(order) < len(stages):
             progressed = False
             for stage in stages:  # declaration order → deterministic
-                if stage.id not in placed and deps[stage.id] <= placed:  # type: ignore
-                    order.append(stage.id)  # type: ignore
-                    placed.add(stage.id)  # type: ignore
+                if stage.id not in placed and deps[stage.id] <= placed:
+                    order.append(stage.id)
+                    placed.add(stage.id)
                     progressed = True
             if not progressed:
                 return errors
@@ -344,22 +343,22 @@ class BenchmarkValidator:
         for stage_id in order:
             stage = stage_by_id[stage_id]
             groups = input_groups(stage)
-            for module in stage.modules:  # type: ignore
-                if stage.gather and node_grouped(stage):  # type: ignore
+            for module in stage.modules:
+                if stage.gather and node_grouped(stage):
                     # A node-grouped gather (0.8.0) is a child of its group node,
                     # so it sits on its members' lineages: it inherits their
                     # roots. Any other gather cuts the chain and stays a root.
-                    reachable[module.id] = {  # type: ignore
+                    reachable[module.id] = {
                         root
                         for input_id in gather_ids(stage)
                         if output_stage.get(input_id) is not None
-                        for pm in stage_by_id[output_stage[input_id]].modules  # type: ignore
+                        for pm in stage_by_id[output_stage[input_id]].modules
                         for root in reachable.get(pm.id, ())
                     }
                     continue
                 if not groups:
                     # initial stage: the module is itself a root
-                    reachable[module.id] = {module.id}  # type: ignore
+                    reachable[module.id] = {module.id}
                     continue
 
                 all_roots: set = (
@@ -367,27 +366,27 @@ class BenchmarkValidator:
                 )
                 module_roots: set = set()
                 for root in all_roots:
-                    if incompatible(module.id, root):  # type: ignore
+                    if incompatible(module.id, root):
                         continue
                     for group in groups:
                         if all(
                             output_stage.get(input_id) is not None
                             and any(
-                                not incompatible(module.id, pm.id)  # type: ignore
+                                not incompatible(module.id, pm.id)
                                 and root in reachable.get(pm.id, ())
-                                for pm in stage_by_id[output_stage[input_id]].modules  # type: ignore
+                                for pm in stage_by_id[output_stage[input_id]].modules
                             )
                             for input_id in group
                         ):
                             module_roots.add(root)
                             break
-                reachable[module.id] = module_roots  # type: ignore
+                reachable[module.id] = module_roots
 
                 if module_roots:
                     continue
 
                 culprit = self._first_unsatisfiable_input(
-                    module.id,  # type: ignore
+                    module.id,
                     groups,
                     all_roots,
                     output_stage,
@@ -403,8 +402,8 @@ class BenchmarkValidator:
                 # where the input is genuinely produced somewhere but this module's
                 # excludes keep it off every compatible lineage.
                 if culprit is not None:
-                    producers = stage_by_id[culprit[1]].modules  # type: ignore
-                    if all(not reachable.get(pm.id) for pm in producers):  # type: ignore
+                    producers = stage_by_id[culprit[1]].modules
+                    if all(not reachable.get(pm.id) for pm in producers):
                         continue
 
                 detail = (
@@ -414,7 +413,7 @@ class BenchmarkValidator:
                     else ""
                 )
                 errors.append(
-                    f"Module '{stage_id}/{module.id}' can never run: its "  # type: ignore
+                    f"Module '{stage_id}/{module.id}' can never run: its "
                     f"`exclude` rules (with those of its input-producing modules) "
                     f"leave no valid upstream lineage, so it expands to zero nodes "
                     f"and downstream consumers fail with 'Could not resolve input'."
@@ -449,10 +448,10 @@ class BenchmarkValidator:
 
         # Check modules
         all_modules = self.get_modules()  # type: ignore
-        for module in all_modules.values():  # type: ignore
-            if module.software_environment not in env_ids:  # type: ignore
+        for module in all_modules.values():
+            if module.software_environment not in env_ids:
                 errors.append(
-                    f"Software environment with id '{module.software_environment}' is not declared. It should be listed as part of the stanza software_environments within the benchmarking YAML header."  # type: ignore
+                    f"Software environment with id '{module.software_environment}' is not declared. It should be listed as part of the stanza software_environments within the benchmarking YAML header."
                 )
 
         validators = self.validators  # type: ignore
@@ -464,24 +463,24 @@ class BenchmarkValidator:
         # Check metric collectors
         if self.metric_collectors:  # type: ignore
             for collector in self.metric_collectors:  # type: ignore
-                if collector.software_environment not in env_ids:  # type: ignore
+                if collector.software_environment not in env_ids:
                     errors.append(
-                        f"Software environment with id '{collector.software_environment}' for metric collector '{collector.id}' is not declared."  # type: ignore
+                        f"Software environment with id '{collector.software_environment}' for metric collector '{collector.id}' is not declared."
                     )
 
                 # Validate metric collector inputs
                 all_outputs = self.get_outputs()  # type: ignore
-                output_ids = list(all_outputs.keys())  # type: ignore
-                for collector_input in collector.inputs:  # type: ignore
+                output_ids = list(all_outputs.keys())
+                for collector_input in collector.inputs:
                     # Handle both string and IOFile inputs
                     if isinstance(collector_input, str):
                         input_id = collector_input
                     else:
-                        input_id = collector_input.id  # type: ignore
+                        input_id = collector_input.id
 
-                    if input_id not in output_ids:  # type: ignore
+                    if input_id not in output_ids:
                         errors.append(
-                            f"Input with id '{input_id}' for metric collector '{collector.id}' is not valid."  # type: ignore
+                            f"Input with id '{input_id}' for metric collector '{collector.id}' is not valid."
                         )
 
     # Note: The old validate_structure method has been split into:
@@ -493,7 +492,7 @@ class BenchmarkValidator:
     @staticmethod
     def is_initial(stage: Any) -> bool:
         """Check if a stage is an initial stage (has no inputs)."""
-        return not stage.inputs or len(stage.inputs) == 0  # type: ignore
+        return not stage.inputs or len(stage.inputs) == 0
 
     @staticmethod
     def is_url(string: str) -> bool:

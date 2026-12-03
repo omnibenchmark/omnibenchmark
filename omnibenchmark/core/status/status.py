@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Union
+from typing import Any, Union
 from omnibenchmark.core._paths import sanitize_rule_name, truncate_filename
 from omnibenchmark.core.execution_path import (
     ExecutionPathSet,
@@ -161,7 +161,7 @@ def prepare_status(
     _attach_log_paths(exec_path_dict, out_dir)
     filedict2 = eps.get_filedict(cumulative=True)
 
-    status_dict = {}
+    status_dict: dict[str, Any] = {}
     status_dict["name"] = b.get_benchmark_name()
     status_dict["version"] = b.get_benchmark_version()
     aggr_results_files = list(b.get_metric_collector_output_paths())
