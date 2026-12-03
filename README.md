@@ -23,7 +23,7 @@ The `ob` command is now available:
 ob --version
 ```
 
-If you want to use `conda` as a software execution backend, you might want to use omnibenchmark from within a conda environment manager. At the time of this writing, we recommend miniforge. See [the tutorial](https://omnibenchmark.org/tutorial/) for more details.
+If you want to use `conda` as a software execution backend, you might want to use omnibenchmark from within a conda environment manager. At the time of this writing, we recommend miniforge. See [the tutorial](https://docs.omnibenchmark.org/latest/tutorial/) for more details.
 
 ### Releases
 
