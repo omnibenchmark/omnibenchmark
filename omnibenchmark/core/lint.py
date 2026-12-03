@@ -31,7 +31,6 @@ from omnibenchmark.model.diagnostics import (
 )
 from omnibenchmark.model.validation import BenchmarkParseError, ValidationError
 
-_PACKAGE_DIR = Path(__file__).resolve().parents[1]
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -58,10 +57,8 @@ def _captured_logger_warnings() -> Generator[_Collect, None, None]:
 
 
 def _about_the_plan(w: warnings.WarningMessage) -> bool:
-    """Located or FutureWarnings, or anything raised from ob's own files."""
-    if issubclass(w.category, FutureWarning) or warning_finding(w) is not None:
-        return True
-    return Path(w.filename).resolve().is_relative_to(_PACKAGE_DIR)
+    """Located or FutureWarnings; the rest (config dirs, libraries) are not."""
+    return issubclass(w.category, FutureWarning) or warning_finding(w) is not None
 
 
 def _warning(message: str, file: Path, code: str = "warning") -> Diagnostic:
@@ -202,12 +199,7 @@ def lint_plan(
         if finding is not None:
             found.append(locate(finding, source_map, plan, severity=Severity.WARNING))
         else:
-            deprecated = issubclass(w.category, (FutureWarning, DeprecationWarning))
-            found.append(
-                _warning(
-                    str(w.message), plan, "deprecated" if deprecated else "warning"
-                )
-            )
+            found.append(_warning(str(w.message), plan, "deprecated"))
     for record in logged.records:
         finding = getattr(record, "finding", None)
         if isinstance(finding, Located):
