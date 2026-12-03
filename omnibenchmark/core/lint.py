@@ -6,7 +6,7 @@ import re
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, List, Optional, Union
+from typing import Generator, List, Optional, Union
 
 import yaml
 from pydantic import ValidationError as PydanticValidationError
@@ -45,7 +45,7 @@ class _Collect(logging.Handler):
 
 
 @contextmanager
-def _captured_logger_warnings() -> Iterator[_Collect]:
+def _captured_logger_warnings() -> Generator[_Collect, None, None]:
     """Collect the package logger's warnings instead of printing them."""
     collect = _Collect()
     handlers, propagate = logger.handlers[:], logger.propagate

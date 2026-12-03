@@ -170,5 +170,6 @@ def show_plan_warnings() -> None:
             err=True,
         )
 
-    show.shows_plan_warnings = True  # type: ignore[attr-defined]
-    warnings.showwarning = show
+    setattr(show, "shows_plan_warnings", True)
+    # ty rejects any assignment to a module function, even an identical signature
+    warnings.showwarning = show  # ty: ignore[invalid-assignment]

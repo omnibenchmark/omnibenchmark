@@ -14,7 +14,7 @@ from typing import (
     Any,
     Dict,
     Iterable,
-    Iterator,
+    Generator,
     List,
     Mapping,
     Optional,
@@ -312,7 +312,10 @@ class SourceMap:
             if isinstance(node, yaml.ScalarNode):
                 scalars[path] = (
                     str(node.value),
-                    Span.from_marks(node.start_mark, node.end_mark),
+                    Span.from_marks(
+                        node.start_mark,  # ty: ignore[invalid-argument-type]
+                        node.end_mark,
+                    ),
                 )
             elif isinstance(node, yaml.MappingNode):
                 for key_node, value_node in node.value:
@@ -533,7 +536,7 @@ def warning_finding(warning: warnings.WarningMessage) -> Optional[Located]:
 
 
 @contextmanager
-def located_warnings(source_map: SourceMap) -> Iterator[None]:
+def located_warnings(source_map: SourceMap) -> Generator[None, None, None]:
     """Re-emit the warnings raised inside, each ``Finding`` resolved to its span."""
     caught: List[warnings.WarningMessage] = []
     try:

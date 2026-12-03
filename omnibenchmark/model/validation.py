@@ -201,22 +201,22 @@ class BenchmarkValidator:
         output_paths = {
             id(output): f"stages[{i}].outputs[{k}].path"
             for i, stage in enumerate(self.stages)  # type: ignore
-            for k, output in enumerate(stage.outputs or [])  # type: ignore
+            for k, output in enumerate(stage.outputs or [])
         }
-        for output in all_outputs.values():  # type: ignore
+        for output in all_outputs.values():
             where = output_paths.get(id(output))
-            if output.path.strip() == "":  # type: ignore
+            if output.path.strip() == "":
                 errors.append(
                     Finding(
-                        f"Output path for file {output.id} is empty",  # type: ignore
+                        f"Output path for file {output.id} is empty",
                         where,
                         code="invalid-path",
                     )
                 )
-            if os.path.isabs(output.path):  # type: ignore
+            if os.path.isabs(output.path):
                 errors.append(
                     Finding(
-                        f"Output path for file {output.id} must be relative, not absolute: {output.path}",  # type: ignore
+                        f"Output path for file {output.id} must be relative, not absolute: {output.path}",
                         where,
                         code="invalid-path",
                     )
@@ -224,13 +224,13 @@ class BenchmarkValidator:
 
         # 3. Validate stage inputs reference valid outputs
         for stage_idx, stage in enumerate(self.stages):  # type: ignore
-            if stage.inputs:  # type: ignore
-                for input_collection in stage.inputs:  # type: ignore
-                    for input_id in input_collection.entries:  # type: ignore
+            if stage.inputs:
+                for input_collection in stage.inputs:
+                    for input_id in input_collection.entries:
                         if input_id not in output_ids:
                             errors.append(
                                 Finding(
-                                    f"Input with id '{input_id}' in stage '{stage.id}' is not valid"  # type: ignore
+                                    f"Input with id '{input_id}' in stage '{stage.id}' is not valid"
                                     + did_you_mean(input_id, output_ids),
                                     f"stages[{stage_idx}].inputs",
                                     token=input_id,
@@ -243,14 +243,14 @@ class BenchmarkValidator:
                 if not any(p.id != stage.id for p in producers):
                     errors.append(
                         Finding(
-                            f"Stage '{stage.id}' gathers from output id '{spec.from_}', "  # type: ignore
+                            f"Stage '{stage.id}' gathers from output id '{spec.from_}', "
                             f"which no other stage produces"
-                            + did_you_mean(spec.from_, output_ids),  # type: ignore
+                            + did_you_mean(spec.from_, output_ids),
                             f"stages[{stage_idx}].gather",
-                            token=spec.from_,  # type: ignore
+                            token=spec.from_,
                             field="from",
                             code="unknown-output",
-                            suggestion=closest(spec.from_, output_ids),  # type: ignore
+                            suggestion=closest(spec.from_, output_ids),
                         )
                     )
 
@@ -313,7 +313,7 @@ class BenchmarkValidator:
             return False
 
         for stage_idx, stage in enumerate(self.stages):  # type: ignore
-            producers = direct_producers[stage.id]  # type: ignore
+            producers = direct_producers[stage.id]
             reported = False
             for i in range(len(producers)):
                 for j in range(i + 1, len(producers)):
@@ -321,7 +321,7 @@ class BenchmarkValidator:
                     if not (_is_upstream(left, right) or _is_upstream(right, left)):
                         errors.append(
                             Finding(
-                                f"Stage '{stage.id}' collects inputs from stages "  # type: ignore
+                                f"Stage '{stage.id}' collects inputs from stages "
                                 f"'{left}' and '{right}', which are on divergent branches "
                                 f"(neither is upstream of the other). Joining branches in "
                                 f"one stage requires api_version ≥ 0.7.0; bump the "
@@ -498,13 +498,13 @@ class BenchmarkValidator:
                 )
                 errors.append(
                     Finding(
-                        f"Module '{stage_id}/{module.id}' can never run: its "  # type: ignore
+                        f"Module '{stage_id}/{module.id}' can never run: its "
                         f"`exclude` rules (with those of its input-producing modules) "
                         f"leave no valid upstream lineage, so it expands to zero nodes "
                         f"and downstream consumers fail with 'Could not resolve input'."
                         f"{detail} Reconcile the `exclude` lists on this module and the "
                         f"stages producing its inputs.",
-                        _child(self._module_path(stage_id, module.id), "exclude"),  # type: ignore
+                        _child(self._module_path(stage_id, module.id), "exclude"),
                         code="unsatisfiable-exclude",
                     )
                 )
@@ -513,10 +513,10 @@ class BenchmarkValidator:
     def _module_path(self, stage_id: str, module_id: str) -> Optional[str]:
         """``stages[i].modules[j]`` for a module, or None if it is not found."""
         for i, stage in enumerate(self.stages):  # type: ignore
-            if stage.id != stage_id:  # type: ignore
+            if stage.id != stage_id:
                 continue
-            for j, module in enumerate(stage.modules):  # type: ignore
-                if module.id == module_id:  # type: ignore
+            for j, module in enumerate(stage.modules):
+                if module.id == module_id:
                     return f"stages[{i}].modules[{j}]"
         return None
 
@@ -546,16 +546,16 @@ class BenchmarkValidator:
 
         # Check modules
         for stage_idx, stage in enumerate(self.stages):  # type: ignore
-            for module_idx, module in enumerate(stage.modules):  # type: ignore
-                if module.software_environment not in env_ids:  # type: ignore
+            for module_idx, module in enumerate(stage.modules):
+                if module.software_environment not in env_ids:
                     errors.append(
                         Finding(
-                            f"Software environment with id '{module.software_environment}' is not declared. It should be listed as part of the stanza software_environments within the benchmarking YAML header.",  # type: ignore
+                            f"Software environment with id '{module.software_environment}' is not declared. It should be listed as part of the stanza software_environments within the benchmarking YAML header.",
                             f"stages[{stage_idx}].modules[{module_idx}].software_environment",
-                            token=module.software_environment,  # type: ignore
+                            token=module.software_environment,
                             code="unknown-environment",
                             suggestion=closest(
-                                module.software_environment,  # type: ignore
+                                module.software_environment,
                                 sorted(env_ids),
                             ),
                         )
@@ -576,10 +576,10 @@ class BenchmarkValidator:
         # Check metric collectors
         if self.metric_collectors:  # type: ignore
             for collector_idx, collector in enumerate(self.metric_collectors):  # type: ignore
-                if collector.software_environment not in env_ids:  # type: ignore
+                if collector.software_environment not in env_ids:
                     errors.append(
                         Finding(
-                            f"Software environment with id '{collector.software_environment}' for metric collector '{collector.id}' is not declared.",  # type: ignore
+                            f"Software environment with id '{collector.software_environment}' for metric collector '{collector.id}' is not declared.",
                             f"metric_collectors[{collector_idx}].software_environment",
                             code="unknown-environment",
                         )
@@ -598,11 +598,11 @@ class BenchmarkValidator:
                     if input_id not in output_ids:
                         errors.append(
                             Finding(
-                                f"Input with id '{input_id}' for metric collector '{collector.id}' is not valid.",  # type: ignore
+                                f"Input with id '{input_id}' for metric collector '{collector.id}' is not valid.",
                                 f"metric_collectors[{collector_idx}].inputs",
                                 token=input_id,
                                 code="unknown-input",
-                                suggestion=closest(input_id, output_ids),  # type: ignore
+                                suggestion=closest(input_id, output_ids),
                             )
                         )
 
