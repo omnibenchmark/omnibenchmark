@@ -307,11 +307,8 @@ both can pass these to `--ignore`.
 One run reports every rule the plan breaks. Rules that relate fields, such as
 an input naming an output, are checked once each field has a valid type.
 
-Keys that no field reads, such as `inptus:`, are `unknown-key` errors
-(parameter keys are free-form and never reported, and keys that start with
-`x-` are yours to use, for example to hold YAML anchors). They are reported even
-when the plan fails to load; a misspelled required field, such as `idd:`,
-becomes part of its `missing-field` error.
+Keys that no field reads, such as `inptus:`, are `unknown-key` errors; see
+[Unknown keys and your own keys](#unknown-keys-and-your-own-keys).
 
 An editor can check an unsaved buffer by piping it in:
 
@@ -332,6 +329,48 @@ ob validate plan benchmark.yaml --ignore missing-file
 ob validate plan benchmark.yaml --strict --ignore deprecated
 # Only unknown keys (a misspelled required key is a missing-field)
 ob validate plan benchmark.yaml --select unknown-key
+```
+
+## Unknown keys and your own keys
+
+A key that no field of the plan reads is an unknown key. `ob validate plan`
+reports it as an `unknown-key` error, with the closest field as a suggestion,
+and exits 1:
+
+```
+plan.yaml:31:5: error: Unknown key 'inptus' (perhaps you meant 'inputs'?); it is ignored.
+```
+
+`ob run` loads the plan and ignores the key without a word. A typo then
+changes what runs: with `inptus:`, the stage runs with no inputs. Run
+`ob validate plan` before `ob run` after editing a plan.
+
+A misspelled required field, such as `idd:`, is reported once, as part of its
+`missing-field` error. Unknown keys are reported even when the plan fails to
+load.
+
+These are never unknown keys:
+
+- keys that start with `x-`, at any level: they are yours, for notes or to
+  hold YAML anchors;
+- parameter keys, which are passed to the module as they are;
+- the ids under `software_environments:` when it is written as a mapping;
+- YAML merge keys (`<<:`).
+
+An `x-` key can hold what several modules share:
+
+```yaml
+x-repo: &repo
+  url: https://github.com/omnibenchmark/clustering_example_method.git
+  commit: 1a2b3c4
+
+stages:
+  - id: methods
+    modules:
+      - id: kmeans
+        software_environment: python
+        repository: *repo
+        x-note: k chosen by hand, see issue 12
 ```
 
 ## Set the default author for new benchmarks and modules
