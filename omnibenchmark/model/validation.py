@@ -72,7 +72,7 @@ class BenchmarkParseError(Exception):
         self.span = span
         self.diagnostics = diagnostics
         self.yaml_file = yaml_file
-        self.line_number = line_number
+        self.line_number = line_number or (span.line if span else None)
         self.stage_id = stage_id
         self.module_id = module_id
         self.parameter_index = parameter_index
@@ -608,7 +608,7 @@ class BenchmarkValidator:
 
     # Note: The old validate_structure method has been split into:
     # - validate_model_structure() for pure model validation (above)
-    # - validate_execution_context() in the Benchmark class for path validation
+    # - plan_errors() in the Benchmark class for path validation
 
     # Utility methods
 

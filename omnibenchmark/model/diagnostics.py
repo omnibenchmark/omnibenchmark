@@ -284,10 +284,6 @@ class SourceMap:
             aliased(self.key_spans),
         )
 
-    def line_map(self) -> Dict[str, int]:
-        """Path -> start line."""
-        return {path: span.line for path, span in self.spans.items()}
-
     @classmethod
     def from_node(cls, root: Optional[yaml.Node]) -> SourceMap:
         spans: Dict[str, Span] = {}

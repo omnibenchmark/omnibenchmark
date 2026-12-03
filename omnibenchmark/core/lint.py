@@ -180,7 +180,7 @@ def lint_plan(
         if model is not None:
             benchmark_dir = plan.parent.absolute()
             diagnostics += locate_all(
-                model.lineage_errors() + model.execution_context_errors(benchmark_dir),
+                model.plan_errors(benchmark_dir),
                 source_map,
                 plan,
             )

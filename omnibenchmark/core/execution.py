@@ -88,9 +88,7 @@ class BenchmarkExecution:
 
         # Pydantic validates the model on load; these two need the whole plan
         # and the benchmark directory.
-        errors = self.model.lineage_errors() + self.model.execution_context_errors(
-            self.context.directory
-        )
+        errors = self.model.plan_errors(self.context.directory)
         if errors:
             error = ValidationError(errors)
             error.diagnostics = locate_all(errors, source_map, benchmark_yaml)

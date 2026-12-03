@@ -85,7 +85,7 @@ class TestSourceMap:
 
     def test_line_map_keeps_start_lines(self):
         _, source_map = load_yaml_with_source_map(PLAN)
-        assert source_map.line_map()["stages[0]"] == 9
+        assert source_map.get("stages[0]").line == 9
 
     def test_data_matches_safe_load(self):
         data, _ = load_yaml_with_source_map(PLAN)

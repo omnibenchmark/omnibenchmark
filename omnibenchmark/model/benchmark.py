@@ -41,14 +41,6 @@ from .validation import (
 )
 
 
-def load_yaml_with_lines(file_path: Path) -> tuple[Dict[str, Any], Dict[str, int]]:
-    """Load a YAML file and map each YAML path to its start line."""
-    data, source_map = load_yaml_with_source_map(
-        Path(file_path).read_text(), name=str(file_path)
-    )
-    return data, source_map.line_map()
-
-
 def _is_environment_url(string: str) -> bool:
     """Check if an environment path string is a valid URL using urlparse."""
     from urllib.parse import urlparse
@@ -1083,7 +1075,6 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         data, source_map = load_yaml_with_source_map(
             content, name=str(yaml_file_path) if yaml_file_path else None
         )
-        line_map = source_map.line_map()
 
         # An empty YAML document loads as None; every access below would then
         # die with a bare TypeError instead of pointing at the file (#391).
@@ -1124,7 +1115,6 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                         "stages, e.g.\nstages:\n  - id: my_stage"
                     ),
                     yaml_file=yaml_file_path,
-                    line_number=line_map.get("stages") if line_map else None,
                     yaml_path="stages",
                     span=source_map.get("stages"),
                     original_error=None,
@@ -1140,9 +1130,6 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                             "entry under 'stages:' must be a stage mapping."
                         ),
                         yaml_file=yaml_file_path,
-                        line_number=line_map.get(f"stages[{stage_idx}]")
-                        if line_map
-                        else None,
                         yaml_path=f"stages[{stage_idx}]",
                         span=source_map.get(f"stages[{stage_idx}]"),
                         original_error=None,
@@ -1158,9 +1145,6 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                                 "e.g.\nmodules:\n  - id: my_module"
                             ),
                             yaml_file=yaml_file_path,
-                            line_number=line_map.get(f"stages[{stage_idx}].modules")
-                            if line_map
-                            else None,
                             yaml_path=f"stages[{stage_idx}].modules",
                             span=source_map.get(f"stages[{stage_idx}].modules"),
                             stage_id=stage_id,
@@ -1245,25 +1229,14 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                                             "id", f"<module index {module_idx}>"
                                         )
 
-                                        # Try to find the line number in the YAML file
-                                        line_num = None
-                                        if line_map:
-                                            # Try different path patterns to find the line
-                                            possible_paths = [
-                                                f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}]",
-                                                f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}].values",
-                                            ]
-                                            for path in possible_paths:
-                                                if path in line_map:
-                                                    line_num = line_map[path]
-                                                    break
-
+                                        where = f"stages[{stage_idx}].modules[{module_idx}].parameters[{param_idx}]"
                                         # Raise a BenchmarkParseError with all context information
                                         # The CLI layer will handle formatting
                                         raise BenchmarkParseError(
                                             message="Failed to process parameter values",
                                             yaml_file=yaml_file_path,
-                                            line_number=line_num,
+                                            yaml_path=where,
+                                            span=source_map.get(where),
                                             stage_id=stage_id,
                                             module_id=module_id,
                                             parameter_index=param_idx,
@@ -1296,18 +1269,11 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 # Check for mixed format (both new dict and old top-level fields)
                 if has_old_format_fields:
                     # Reject mixed format
-                    line_num = None
-                    if line_map:
-                        # Try to find storage field line number
-                        for path in ["storage", "storage_api", "storage_bucket_name"]:
-                            if path in line_map:
-                                line_num = line_map[path]
-                                break
-
                     raise BenchmarkParseError(
                         message="Mixed storage format detected. Use either old format (storage: 'url', storage_api: 'S3', storage_bucket_name: 'name') OR new format (storage: {endpoint: 'url', api: 'S3', bucket_name: 'name'}), but not both.",
                         yaml_file=yaml_file_path,
-                        line_number=line_num,
+                        yaml_path="storage",
+                        span=source_map.get("storage"),
                         original_error=None,
                     )
 
@@ -2114,12 +2080,10 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 )
         return errors
 
-    def validate_execution_context(self, benchmark_dir: Path) -> None:
-        """Raise a ``ValidationError`` for what `ob run` checks after loading:
+    def plan_errors(self, benchmark_dir: Path) -> List[str]:
+        """What `ob run` and `ob validate plan` check after loading:
         ``lineage_errors`` and ``execution_context_errors``."""
-        errors = self.lineage_errors() + self.execution_context_errors(benchmark_dir)
-        if errors:
-            raise ValidationError(errors)
+        return self.lineage_errors() + self.execution_context_errors(benchmark_dir)
 
     def _validate_environment_path(
         self, env: SoftwareEnvironment, env_idx: int, benchmark_dir: Path

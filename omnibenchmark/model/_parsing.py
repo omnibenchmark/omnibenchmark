@@ -229,7 +229,6 @@ def convert_pydantic_error_to_parse_error(
     return BenchmarkParseError(
         message=formatted_msg,
         yaml_file=yaml_file_path,
-        line_number=span.line if span else None,
         stage_id=context.stage_id,
         module_id=context.module_id,
         parameter_index=indices.param_idx,
