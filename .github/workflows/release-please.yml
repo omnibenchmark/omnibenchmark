@@ -1,0 +1,43 @@
+name: release-please
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      # Opens/updates the release PR (version bump + CHANGELOG.md). Merging it
+      # creates the vX.Y.Z tag and GitHub release. A PAT, not GITHUB_TOKEN, so
+      # the tag and the PR trigger the other workflows.
+      - uses: googleapis/release-please-action@v5
+        id: rp
+        with:
+          token: ${{ secrets.MY_RELEASE_PLEASE_TOKEN }}
+
+      # Bump the version in README, docs and omni-environment.yml on the release PR
+      - uses: actions/checkout@v4
+        if: steps.rp.outputs.pr
+        with:
+          ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          token: ${{ secrets.MY_RELEASE_PLEASE_TOKEN }}
+
+      - name: Bump version in docs
+        if: steps.rp.outputs.pr
+        run: |
+          git fetch --depth=1 origin main
+          OLD=$(git show origin/main:.release-please-manifest.json | jq -r '."."')
+          NEW=$(jq -r '."."' .release-please-manifest.json)
+          ./scripts/run_version_update.sh "$OLD" "$NEW"
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "chore: bump version to $NEW in docs"
+            git push
+          fi
