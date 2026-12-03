@@ -141,7 +141,7 @@ def test_validators_env_must_be_declared():
 def test_missing_validator_scripts(tmp_path):
     model = Benchmark.from_yaml(PLAN)
     # A missing optional check must not block `ob run`.
-    model.validate_execution_context(tmp_path)
+    assert model.plan_errors(tmp_path) == []
     (tmp_path / "checks").mkdir()
     (tmp_path / "checks" / "meta.sh").write_text("")
     assert missing_scripts(declared_validators(model, tmp_path)) == [

@@ -22,7 +22,7 @@ pytest-cov = ">=4.1.0"
 pytest-timeout = "==2.3.1"
 
 # Type checking and linting
-pyright = ">=1.1.414,<2"
+ty = ">=1.0,<1.1"  # minor releases can add new diagnostics
 ruff = "<0.16"  # 0.17 enables UP/BLE/I by default
 
 # Core dependencies for the package
@@ -89,7 +89,7 @@ test-all = { cmd = "pytest", description = "Run all tests including e2e" }
 # Linting and type checking
 lint = "ruff check ."
 lint-fix = "ruff check . --fix"
-typecheck = "pyright"
+typecheck = "ty check"
 
 # Software testing tasks
 test-software = { cmd = "pytest -v -x --show-capture=stderr tests/software/", description = "Run software integration tests" }
@@ -132,6 +132,12 @@ docs = { features = ["docs"], solve-group = "default" }
 py313 = { features = [
     "py313",
 ], solve-group = "py313", no-default-feature = true }
+py314 = { features = [
+    "py314",
+], solve-group = "py314", no-default-feature = true }
+py315 = { features = [
+    "py315",
+], solve-group = "py315", no-default-feature = true }
 
 [feature.py313.dependencies]
 python = "3.13.*"
@@ -154,3 +160,47 @@ omnibenchmark = { path = ".", editable = true }
 [feature.py313.tasks]
 # Test task for Python 3.13 environment
 test-py313 = "pytest -m 'short and not e2e' --ignore=tests/e2e --ignore=tests/cli/test_archive.py --ignore=tests/cli/test_io.py --ignore=tests/cli/test_run_benchmark.py --ignore=tests/cli/test_run_module.py --ignore=tests/io/test_S3Storage.py --ignore=tests/io/test_storage.py --ignore=tests/workflow/test_run_workflow.py"
+
+[feature.py314.dependencies]
+python = "3.14.*"
+pip = ">=24.1.2"
+# Core testing dependencies for py314
+pytest = ">=7.0"
+pytest-cov = ">=4.1.0"
+pytest-timeout = "==2.3.1"
+# Core dependencies for the package
+git = "*"
+# conda pulls in dateutil 4.x; every botocore needs <3
+python-dateutil = "<3"
+# snakemake >=9.16 needs packaging<26
+packaging = "<26"
+
+[feature.py314.pypi-dependencies]
+# Install local package in development mode
+omnibenchmark = { path = ".", editable = true }
+
+[feature.py314.tasks]
+# Test task for Python 3.14 environment
+test-py314 = "pytest -m 'short and not e2e' --ignore=tests/e2e --ignore=tests/cli/test_archive.py --ignore=tests/cli/test_io.py --ignore=tests/cli/test_run_benchmark.py --ignore=tests/cli/test_run_module.py --ignore=tests/io/test_S3Storage.py --ignore=tests/io/test_storage.py --ignore=tests/workflow/test_run_workflow.py"
+
+[feature.py315.dependencies]
+python = "3.15.*"
+pip = ">=24.1.2"
+# Core testing dependencies for py315
+pytest = ">=7.0"
+pytest-cov = ">=4.1.0"
+pytest-timeout = "==2.3.1"
+# Core dependencies for the package
+git = "*"
+# conda pulls in dateutil 4.x; every botocore needs <3
+python-dateutil = "<3"
+# snakemake >=9.16 needs packaging<26
+packaging = "<26"
+
+[feature.py315.pypi-dependencies]
+# Install local package in development mode
+omnibenchmark = { path = ".", editable = true }
+
+[feature.py315.tasks]
+# Test task for Python 3.15 environment
+test-py315 = "pytest -m 'short and not e2e' --ignore=tests/e2e --ignore=tests/cli/test_archive.py --ignore=tests/cli/test_io.py --ignore=tests/cli/test_run_benchmark.py --ignore=tests/cli/test_run_module.py --ignore=tests/io/test_S3Storage.py --ignore=tests/io/test_storage.py --ignore=tests/workflow/test_run_workflow.py"

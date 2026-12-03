@@ -112,8 +112,6 @@ stages:
           - evaluate: "100"
     outputs:
       - id: out1
-        description: test output
-        format: json
         path: "{module.id}_output.json"
 """)
 
@@ -175,8 +173,6 @@ stages:
           - evaluate: "100"
     outputs:
       - id: out1
-        description: test output
-        format: json
         path: "{module.id}_output.json"
 """)
 
@@ -238,8 +234,6 @@ stages:
           - evaluate: "100"
     outputs:
       - id: out1
-        description: test output
-        format: json
         path: "{module.id}_output.json"
 """)
 
@@ -365,8 +359,6 @@ stages:
           - evaluate: "100"
     outputs:
       - id: out1
-        description: test output
-        format: json
         path: "{module.id}_output.json"
 """)
 
@@ -422,8 +414,6 @@ stages:
           - evaluate: "100"
     outputs:
       - id: out1
-        description: test output
-        format: json
         path: "{module.id}_output.json"
 """)
 

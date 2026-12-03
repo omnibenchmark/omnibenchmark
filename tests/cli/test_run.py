@@ -128,17 +128,17 @@ def test_validate_yaml_with_parse_error():
     parse_error = BenchmarkParseError("Validation failed")
     parse_error.file_path = benchmark_path
 
-    with patch("omnibenchmark.cli.validate.BenchmarkModel") as mock_model:
-        mock_model.from_yaml.side_effect = parse_error
+    with patch("omnibenchmark.core.lint.Benchmark") as mock_model:
+        mock_model.from_yaml_with_source_map.side_effect = parse_error
 
         runner = CliRunner()
         result = runner.invoke(
             validate_plan,
-            [benchmark_path],
+            [benchmark_path, "--format", "gcc"],
         )
 
-        # Verify the command failed
         assert result.exit_code == 1
+        assert "error: Validation failed" in result.output
 
 
 @pytest.mark.short
@@ -148,14 +148,15 @@ def test_validate_yaml_with_generic_exception():
     """
     benchmark_path = Path(data / "mock_benchmark.yaml").as_posix()
 
-    with patch("omnibenchmark.cli.validate.BenchmarkModel") as mock_model:
-        mock_model.from_yaml.side_effect = IOError("Cannot read file")
+    with patch("omnibenchmark.core.lint.Benchmark") as mock_model:
+        mock_model.from_yaml_with_source_map.side_effect = RuntimeError("boom")
 
         runner = CliRunner()
         result = runner.invoke(
             validate_plan,
-            [benchmark_path],
+            [benchmark_path, "--format", "gcc"],
         )
+        assert "Unexpected error: boom" in result.output
 
         # Verify the command failed
         assert result.exit_code == 1

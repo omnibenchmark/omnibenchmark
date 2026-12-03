@@ -5,6 +5,10 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## [0.8.1](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.0...v0.8.1) (2026-12-03)
 
+### Features
+
+- feat: `ob validate plan --format gcc|json` for editors and CI: every finding has a location, a code and, where one is close, a suggested fix; `--strict`, `--ignore` / `--select` by code, and `--stdin-filename` for an unsaved buffer (#439)
+- feat(breaking)!: `ob validate plan` fails on keys no field reads, such as `inptus:`; keys that start with `x-` are exempt; `ob run` warns about them and still runs the plan (#439)
 
 ### Bug fixes
 
@@ -12,6 +16,8 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 * **run:** support launcher commands in entrypoints, stop assuming python3 ([1dbdd23](https://github.com/omnibenchmark/omnibenchmark/commit/1dbdd23be9e1a312b2d6e9943745746ee99686ed))
 * **status:** 'input_files_exist' check reported valid when inputs were missing ([fc354b1](https://github.com/omnibenchmark/omnibenchmark/commit/fc354b15e696f6a1ff213110963ac7d5de490a0f))
 * **status:** report 'R' for repo-stale outputs and propagate cumulative invalid counts ([03a5c35](https://github.com/omnibenchmark/omnibenchmark/commit/03a5c35956a981ef7c5276a4a7136f1c380d33d1))
+- fix: `ob validate plan` and `ob run` report every rule a plan breaks, each at the line that causes it; malformed values no longer end as an "Unexpected error" (#439)
+- fix: the inconsistent parameter keys warning is a regular warning, and the legacy `values:` warning shows the mapping to write (#439)
 
 ## [0.8.0](https://github.com/omnibenchmark/omnibenchmark/releases/tag/v0.8.0) (Nov 26th 2026)
 
