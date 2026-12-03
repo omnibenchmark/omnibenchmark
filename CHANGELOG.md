@@ -3,10 +3,19 @@
 This document records all notable changes to `omnibenchmark`.
 This project adheres to [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
-## Unreleased
+## [0.8.1](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.0...v0.8.1) (2026-12-03)
+
+### Features
 
 - feat: `ob validate plan --format gcc|json` for editors and CI: every finding has a location, a code and, where one is close, a suggested fix; `--strict`, `--ignore` / `--select` by code, and `--stdin-filename` for an unsaved buffer (#439)
 - feat(breaking)!: `ob validate plan` fails on keys no field reads, such as `inptus:`; keys that start with `x-` are exempt; `ob run` warns about them and still runs the plan (#439)
+
+### Bug fixes
+
+* **describe:** readable node labels in dot export ([ff75f44](https://github.com/omnibenchmark/omnibenchmark/commit/ff75f44533f8e2d78547c70b1f6c9f34cc4d4c22)), closes [#207](https://github.com/omnibenchmark/omnibenchmark/issues/207)
+* **run:** support launcher commands in entrypoints, stop assuming python3 ([1dbdd23](https://github.com/omnibenchmark/omnibenchmark/commit/1dbdd23be9e1a312b2d6e9943745746ee99686ed))
+* **status:** 'input_files_exist' check reported valid when inputs were missing ([fc354b1](https://github.com/omnibenchmark/omnibenchmark/commit/fc354b15e696f6a1ff213110963ac7d5de490a0f))
+* **status:** report 'R' for repo-stale outputs and propagate cumulative invalid counts ([03a5c35](https://github.com/omnibenchmark/omnibenchmark/commit/03a5c35956a981ef7c5276a4a7136f1c380d33d1))
 - fix: `ob validate plan` and `ob run` report every rule a plan breaks, each at the line that causes it; malformed values no longer end as an "Unexpected error" (#439)
 - fix: the inconsistent parameter keys warning is a regular warning, and the legacy `values:` warning shows the mapping to write (#439)
 
