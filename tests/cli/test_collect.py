@@ -193,6 +193,29 @@ def test_build_record_gather_placed_by_path(tmp_path):
 
 
 @pytest.mark.short
+def test_build_record_grouped_gather_placed_by_path(tmp_path):
+    # a grouped gather placed by `path:` sits inside its group node
+    leaf = tmp_path / "data.D1" / "report"
+    perf = _write_perf(leaf)
+    (leaf / "lineage.json").write_text(
+        json.dumps({"kind": "gather", "stage": "metrics", "module": "agg"})
+    )
+    record = _build_record(tmp_path, perf)
+
+    assert (record["stage"], record["module"]) == ("metrics", "agg")
+    assert (record["dataset"], record["lineage"]) == ("D1", "data/D1/metrics/agg")
+
+
+@pytest.mark.short
+def test_build_record_lineage_without_stage_is_skipped(tmp_path):
+    leaf = tmp_path / "report"
+    perf = _write_perf(leaf)
+    (leaf / "lineage.json").write_text(json.dumps({"kind": "gather"}))
+
+    assert _build_record(tmp_path, perf) is None
+
+
+@pytest.mark.short
 def test_build_record_flat_skips_dotted_template_subdir(tmp_path):
     """`v1.0.0` splits into three fields but is not a 007 §3.1.1 segment."""
     leaf = tmp_path / "data.D1.default" / "v1.0.0" / "methods.M1.default"
