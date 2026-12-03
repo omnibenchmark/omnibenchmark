@@ -18,7 +18,7 @@ try:
     S3_AVAILABLE = True
 except ImportError:
     S3_AVAILABLE = False
-    S3CompatibleStorage = None  # type: ignore
+    S3CompatibleStorage = None
     S3_access_config_from_env = None
 
 

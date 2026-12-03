@@ -18,7 +18,7 @@ from typing import Dict, Optional
 try:
     import boto3
 except ImportError:
-    boto3 = None  # type: ignore
+    boto3 = None
 
 from omnibenchmark.core import BenchmarkExecution
 from omnibenchmark.storage.exceptions import (
@@ -121,6 +121,8 @@ class S3CompatibleStorage(RemoteStorage):
         Returns:
             A boto3 S3 client.
         """
+        if boto3 is None:
+            raise ImportError("boto3 is required for S3 storage")
         assert "endpoint" in self.auth_options
 
         kwargs: dict = {}
@@ -142,7 +144,7 @@ class S3CompatibleStorage(RemoteStorage):
                     response_checksum_validation="when_required",
                 )
 
-        return boto3.client("s3", **kwargs)  # type: ignore[union-attr]
+        return boto3.client("s3", **kwargs)
 
     def _bucket_exists(self, bucket_name: str) -> bool:
         """Return True if the bucket exists and is accessible."""
@@ -473,7 +475,7 @@ class S3CompatibleStorage(RemoteStorage):
             version_manager, "create_version_with_persistence"
         ):
             try:
-                version_manager.create_version_with_persistence(  # type: ignore
+                version_manager.create_version_with_persistence(
                     benchmark,
                     str(self.version),
                     f"Create benchmark version {self.version}",

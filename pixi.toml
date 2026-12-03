@@ -22,7 +22,7 @@ pytest-cov = ">=4.1.0"
 pytest-timeout = "==2.3.1"
 
 # Type checking and linting
-pyright = ">=1.1.414,<2"
+ty = ">=1.0,<1.1"  # minor releases can add new diagnostics
 ruff = "<0.16"  # 0.17 enables UP/BLE/I by default
 
 # Core dependencies for the package
@@ -89,7 +89,7 @@ test-all = { cmd = "pytest", description = "Run all tests including e2e" }
 # Linting and type checking
 lint = "ruff check ."
 lint-fix = "ruff check . --fix"
-typecheck = "pyright"
+typecheck = "ty check"
 
 # Software testing tasks
 test-software = { cmd = "pytest -v -x --show-capture=stderr tests/software/", description = "Run software integration tests" }

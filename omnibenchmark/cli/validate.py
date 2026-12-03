@@ -3,7 +3,7 @@
 import re
 import warnings
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TextIO
 
 import click
 import yaml
@@ -71,18 +71,24 @@ def validate_plan(ctx, benchmark: str):
 
     # Set up custom warning handler for FutureWarnings
     def custom_warning_handler(
-        message, category, filename, lineno, file=None, line=None
-    ):
+        message: Warning | str,
+        category: type[Warning],
+        filename: str,
+        lineno: int,
+        file: TextIO | None = None,
+        line: str | None = None,
+    ) -> None:
         if category is FutureWarning:
             formatted_msg = _format_warning_message(str(message))
             logger.warning(formatted_msg)
         else:
             # For non-FutureWarnings, use default behavior
-            warnings.showwarning(message, category, filename, lineno, file, line)
+            old_showwarning(message, category, filename, lineno, file, line)
 
     # Store old warning handler and install custom one
     old_showwarning = warnings.showwarning
-    warnings.showwarning = custom_warning_handler
+    # ty rejects any assignment to a module function, even an identical signature
+    warnings.showwarning = custom_warning_handler  # ty: ignore[invalid-assignment]
 
     # Ensure FutureWarnings are always shown
     warnings.simplefilter("always", FutureWarning)
