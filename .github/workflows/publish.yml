@@ -1,0 +1,46 @@
+name: Publish to PyPI
+
+on:
+  # release-please creates the release with a PAT, so this event fires
+  release:
+    types: [published]
+  workflow_dispatch: # run it on a tag to (re)publish that version; on a branch it only builds
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # setuptools-scm reads the version from the tag
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Build sdist and wheel
+        run: uv build
+
+      - name: Check the version matches the tag
+        if: github.ref_type == 'tag'
+        run: |
+          ls dist/
+          ls dist/omnibenchmark-"${GITHUB_REF_NAME#v}"-py3-none-any.whl
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # trusted publishing, no API token
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
