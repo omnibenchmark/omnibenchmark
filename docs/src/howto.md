@@ -341,9 +341,12 @@ and exits 1:
 plan.yaml:31:5: error: Unknown key 'inptus' (perhaps you meant 'inputs'?); it is ignored.
 ```
 
-`ob run` loads the plan and ignores the key without a word. A typo then
-changes what runs: with `inptus:`, the stage runs with no inputs. Run
-`ob validate plan` before `ob run` after editing a plan.
+`ob run` warns and ignores the key, then runs the plan. A typo still changes
+what runs: with `inptus:`, the stage runs with no inputs.
+
+```
+WARN: line 31: Unknown key 'inptus' (perhaps you meant 'inputs'?); it is ignored.
+```
 
 A misspelled required field, such as `idd:`, is reported once, as part of its
 `missing-field` error. Unknown keys are reported even when the plan fails to

@@ -1,4 +1,5 @@
 import os.path
+import warnings
 
 from pathlib import Path
 from typing import Dict, List, Set, Optional
@@ -11,7 +12,8 @@ from omnibenchmark.core._paths import (
 
 from omnibenchmark.core import _graph as graph
 from omnibenchmark.model import Benchmark as BenchmarkModel, SoftwareBackendEnum
-from omnibenchmark.model.diagnostics import locate_all
+from omnibenchmark.model._unknown_keys import unknown_keys
+from omnibenchmark.model.diagnostics import PlanWarning, locate_all, located_warnings
 from omnibenchmark.model.validation import ValidationError
 from omnibenchmark.core._mc_output import format_mc_output
 
@@ -88,6 +90,12 @@ class BenchmarkExecution:
 
         # Pydantic validates the model on load; these two need the whole plan
         # and the benchmark directory.
+        # `ob validate plan` fails on these; a run only warns, since a typo
+        # such as `inptus:` changes what runs.
+        with located_warnings(source_map):
+            for finding in unknown_keys(BenchmarkModel, source_map):
+                warnings.warn(finding, PlanWarning, stacklevel=2)
+
         errors = self.model.plan_errors(self.context.directory)
         if errors:
             error = ValidationError(errors)
