@@ -1,6 +1,21 @@
 """Error formatting for CLI output."""
 
+from typing import Sequence
+
+from omnibenchmark.model.diagnostics import Diagnostic
 from omnibenchmark.model.validation import BenchmarkParseError
+
+
+def format_diagnostics(diagnostics: Sequence[Diagnostic]) -> str:
+    """One message with its location, or a count and a located line for each."""
+    if len(diagnostics) == 1:
+        [only] = diagnostics
+        if only.span is None:
+            return only.message
+        return f"{only.message}\n  --> {only.file}:{only.span.line}:{only.span.column}"
+    return f"{len(diagnostics)} errors\n" + "\n".join(
+        f"  {d.format_gcc()}" for d in diagnostics
+    )
 
 
 def pretty_print_parse_error(error: BenchmarkParseError) -> str:
@@ -28,6 +43,10 @@ def pretty_print_parse_error(error: BenchmarkParseError) -> str:
           Values: ['--method', 'genie', '--threshold', 0.5]
           Error: '<' not supported between instances of 'float' and 'str'
     """
+    diagnostics = error.to_diagnostics()
+    if len(diagnostics) > 1:
+        return format_diagnostics(diagnostics)
+
     message_parts = [error.message]
 
     # Add file location and line marker if available
@@ -123,3 +142,34 @@ def pretty_print_parse_error(error: BenchmarkParseError) -> str:
         message_parts.append("\n" + "\n".join(context_parts))
 
     return "".join(message_parts)
+
+
+def show_plan_warnings() -> None:
+    """Print warnings about the plan as ``WARN: line N: message``."""
+    import warnings
+
+    import click
+
+    from omnibenchmark.model.diagnostics import PlanWarning, warning_finding
+
+    default = warnings.showwarning
+    if getattr(default, "shows_plan_warnings", False):
+        return
+
+    def show(message, category, filename, lineno, file=None, line=None) -> None:
+        finding = warning_finding(
+            warnings.WarningMessage(message, category, filename, lineno)
+        )
+        if finding is None and not issubclass(category, PlanWarning):
+            default(message, category, filename, lineno, file, line)
+            return
+        where = f" line {finding.span.line}:" if finding and finding.span else ""
+        click.echo(
+            click.style("WARN", fg="yellow", bold=True)
+            + click.style(f":{where} {message}", fg="yellow"),
+            err=True,
+        )
+
+    setattr(show, "shows_plan_warnings", True)
+    # ty rejects any assignment to a module function, even an identical signature
+    warnings.showwarning = show  # ty: ignore[invalid-assignment]

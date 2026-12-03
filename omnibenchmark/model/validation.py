@@ -1,19 +1,25 @@
 """Validation logic for benchmark models."""
 
-import difflib
 import os
 from pathlib import Path
 from typing import Dict, List, TYPE_CHECKING, Any, Optional
 from urllib.parse import urlparse
 
+from .diagnostics import (
+    Diagnostic,
+    Finding,
+    Severity,
+    Span,
+    closest,
+    did_you_mean,
+)
+
 if TYPE_CHECKING:
     from .benchmark import SoftwareEnvironment, SoftwareBackendEnum
 
 
-def _did_you_mean(word: str, candidates: List[str]) -> str:
-    """` (perhaps you meant 'x'?)` for the closest candidate, or ''."""
-    close = difflib.get_close_matches(word, candidates, n=1)
-    return f" (perhaps you meant '{close[0]}'?)" if close else ""
+def _child(path: Optional[str], key: str) -> Optional[str]:
+    return f"{path}.{key}" if path else None
 
 
 class ValidationError(Exception):
@@ -21,7 +27,15 @@ class ValidationError(Exception):
 
     def __init__(self, *errors: Any) -> None:
         self.errors = errors[0] if len(errors) == 1 else errors
+        self.diagnostics: List[Diagnostic] = []
         super().__init__(*errors)
+
+    @property
+    def messages(self) -> List[Any]:
+        """The errors as a list (each a str, possibly a ``Finding``)."""
+        if isinstance(self.errors, (list, tuple)):
+            return list(self.errors)
+        return [self.errors]
 
     def __str__(self) -> str:
         if isinstance(self.errors, str):
@@ -47,16 +61,42 @@ class BenchmarkParseError(Exception):
         parameter_index: Optional[int] = None,
         values: Optional[List[Any]] = None,
         original_error: Optional[Exception] = None,
+        yaml_path: Optional[str] = None,
+        span: Optional[Span] = None,
+        diagnostics: Optional[List[Diagnostic]] = None,
+        code: str = "invalid-value",
     ):
         self.message = message
+        self.code = code
+        self.yaml_path = yaml_path
+        self.span = span
+        self.diagnostics = diagnostics
         self.yaml_file = yaml_file
-        self.line_number = line_number
+        self.line_number = line_number or (span.line if span else None)
         self.stage_id = stage_id
         self.module_id = module_id
         self.parameter_index = parameter_index
         self.values = values
         self.original_error = original_error
         super().__init__(message)
+
+    def to_diagnostics(self) -> List[Diagnostic]:
+        """This error as diagnostics: one per underlying problem."""
+        if self.diagnostics:
+            return list(self.diagnostics)
+        span = self.span
+        if span is None and self.line_number:
+            span = Span(line=self.line_number)
+        return [
+            Diagnostic(
+                severity=Severity.ERROR,
+                message=self.message,
+                code=self.code,
+                path=self.yaml_path,
+                file=self.yaml_file,
+                span=span,
+            )
+        ]
 
     def __str__(self) -> str:
         """Format a compact, helpful error message with context."""
@@ -112,14 +152,27 @@ class BenchmarkValidator:
 
     def validate_model_structure(self) -> None:
         """Validate pure model structure without execution context."""
+        errors = self.model_structure_errors()
+        if errors:
+            raise ValidationError(errors)
+
+    def model_structure_errors(self) -> List[str]:
+        """Every structural error, each a str and usually a ``Finding``."""
         errors: List[str] = []
 
         # 1. Validate unique IDs
         stage_ids = [stage.id for stage in self.stages]  # type: ignore
         duplicate_stage_ids = _find_duplicate_ids(stage_ids)
         if duplicate_stage_ids:
+            second = [
+                i for i, sid in enumerate(stage_ids) if sid == duplicate_stage_ids[0]
+            ][1]
             errors.append(
-                f"Found duplicate stage ids: {', '.join(duplicate_stage_ids)}"
+                Finding(
+                    f"Found duplicate stage ids: {', '.join(duplicate_stage_ids)}",
+                    f"stages[{second}].id",
+                    code="duplicate-id",
+                )
             )
 
         all_modules = self.get_modules()  # type: ignore
@@ -145,44 +198,71 @@ class BenchmarkValidator:
             )
 
         # 2. Validate output file paths are relative
+        output_paths = {
+            id(output): f"stages[{i}].outputs[{k}].path"
+            for i, stage in enumerate(self.stages)  # type: ignore
+            for k, output in enumerate(stage.outputs or [])
+        }
         for output in all_outputs.values():
+            where = output_paths.get(id(output))
             if output.path.strip() == "":
-                errors.append(f"Output path for file {output.id} is empty")
+                errors.append(
+                    Finding(
+                        f"Output path for file {output.id} is empty",
+                        where,
+                        code="invalid-path",
+                    )
+                )
             if os.path.isabs(output.path):
                 errors.append(
-                    f"Output path for file {output.id} must be relative, not absolute: {output.path}"
+                    Finding(
+                        f"Output path for file {output.id} must be relative, not absolute: {output.path}",
+                        where,
+                        code="invalid-path",
+                    )
                 )
 
         # 3. Validate stage inputs reference valid outputs
-        for stage in self.stages:  # type: ignore
+        for stage_idx, stage in enumerate(self.stages):  # type: ignore
             if stage.inputs:
                 for input_collection in stage.inputs:
                     for input_id in input_collection.entries:
                         if input_id not in output_ids:
                             errors.append(
-                                f"Input with id '{input_id}' in stage '{stage.id}' is not valid"
-                                + _did_you_mean(input_id, output_ids)
+                                Finding(
+                                    f"Input with id '{input_id}' in stage '{stage.id}' is not valid"
+                                    + did_you_mean(input_id, output_ids),
+                                    f"stages[{stage_idx}].inputs",
+                                    token=input_id,
+                                    code="unknown-input",
+                                    suggestion=closest(input_id, output_ids),
+                                )
                             )
             for spec in stage.gather or []:
                 producers = self.get_stages_by_output(spec.from_)  # type: ignore
                 if not any(p.id != stage.id for p in producers):
                     errors.append(
-                        f"Stage '{stage.id}' gathers from output id '{spec.from_}', "
-                        f"which no other stage produces"
-                        + _did_you_mean(spec.from_, output_ids)
+                        Finding(
+                            f"Stage '{stage.id}' gathers from output id '{spec.from_}', "
+                            f"which no other stage produces"
+                            + did_you_mean(spec.from_, output_ids),
+                            f"stages[{stage_idx}].gather",
+                            token=spec.from_,
+                            field="from",
+                            code="unknown-output",
+                            suggestion=closest(spec.from_, output_ids),
+                        )
                     )
 
         # 4. Validate that software environment references exist
         self._validate_software_environments(errors)
 
         # NOTE: the "diamond" input-join check is api-gated in detect_diamond_input_joins()
-        # and called (only for api < 0.7.0) from validate_execution_context(). From
+        # and called (only for api < 0.7.0) from Benchmark.lineage_errors(). From
         # api 0.7.0 a diamond is resolved as a fan-in join (`_select_input_bundles`
         # in cli/run.py, design 010 §5.2); older benchmarks are rejected up front.
 
-        # Raise error if any validation failed
-        if errors:
-            raise ValidationError(errors)
+        return errors
 
     def detect_diamond_input_joins(self) -> List[str]:
         """Return an error per stage that joins two divergent branches (a "diamond").
@@ -193,7 +273,7 @@ class BenchmarkValidator:
         0.7.0 keep the old semantics, where the resolver linearises each stage
         onto a single upstream lineage and one branch falls out, surfacing only as
         an opaque "Could not resolve input <id>" at run time. This detects that
-        case so the gate (validate_execution_context, api < 0.7.0) can reject it
+        case so the gate (Benchmark.lineage_errors, api < 0.7.0) can reject it
         up front with an actionable message instead.
         """
         errors: List[str] = []
@@ -232,7 +312,7 @@ class BenchmarkValidator:
                 stack.extend(direct_producers.get(current, []))
             return False
 
-        for stage in self.stages:  # type: ignore
+        for stage_idx, stage in enumerate(self.stages):  # type: ignore
             producers = direct_producers[stage.id]
             reported = False
             for i in range(len(producers)):
@@ -240,13 +320,17 @@ class BenchmarkValidator:
                     left, right = producers[i], producers[j]
                     if not (_is_upstream(left, right) or _is_upstream(right, left)):
                         errors.append(
-                            f"Stage '{stage.id}' collects inputs from stages "
-                            f"'{left}' and '{right}', which are on divergent branches "
-                            f"(neither is upstream of the other). Joining branches in "
-                            f"one stage requires api_version ≥ 0.7.0; bump the "
-                            f"benchmark, or route the inputs through a shared upstream "
-                            f"stage. See "
-                            f"https://github.com/omnibenchmark/omnibenchmark/issues/289."
+                            Finding(
+                                f"Stage '{stage.id}' collects inputs from stages "
+                                f"'{left}' and '{right}', which are on divergent branches "
+                                f"(neither is upstream of the other). Joining branches in "
+                                f"one stage requires api_version ≥ 0.7.0; bump the "
+                                f"benchmark, or route the inputs through a shared upstream "
+                                f"stage. See "
+                                f"https://github.com/omnibenchmark/omnibenchmark/issues/289.",
+                                f"stages[{stage_idx}].inputs",
+                                code="requires-api-version",
+                            )
                         )
                         reported = True
                         break
@@ -413,14 +497,28 @@ class BenchmarkValidator:
                     else ""
                 )
                 errors.append(
-                    f"Module '{stage_id}/{module.id}' can never run: its "
-                    f"`exclude` rules (with those of its input-producing modules) "
-                    f"leave no valid upstream lineage, so it expands to zero nodes "
-                    f"and downstream consumers fail with 'Could not resolve input'."
-                    f"{detail} Reconcile the `exclude` lists on this module and the "
-                    f"stages producing its inputs."
+                    Finding(
+                        f"Module '{stage_id}/{module.id}' can never run: its "
+                        f"`exclude` rules (with those of its input-producing modules) "
+                        f"leave no valid upstream lineage, so it expands to zero nodes "
+                        f"and downstream consumers fail with 'Could not resolve input'."
+                        f"{detail} Reconcile the `exclude` lists on this module and the "
+                        f"stages producing its inputs.",
+                        _child(self._module_path(stage_id, module.id), "exclude"),
+                        code="unsatisfiable-exclude",
+                    )
                 )
         return errors
+
+    def _module_path(self, stage_id: str, module_id: str) -> Optional[str]:
+        """``stages[i].modules[j]`` for a module, or None if it is not found."""
+        for i, stage in enumerate(self.stages):  # type: ignore
+            if stage.id != stage_id:
+                continue
+            for j, module in enumerate(stage.modules):
+                if module.id == module_id:
+                    return f"stages[{i}].modules[{j}]"
+        return None
 
     @staticmethod
     def _first_unsatisfiable_input(
@@ -447,25 +545,44 @@ class BenchmarkValidator:
         env_ids = {env.id for env in self.software_environments}  # type: ignore
 
         # Check modules
-        all_modules = self.get_modules()  # type: ignore
-        for module in all_modules.values():
-            if module.software_environment not in env_ids:
-                errors.append(
-                    f"Software environment with id '{module.software_environment}' is not declared. It should be listed as part of the stanza software_environments within the benchmarking YAML header."
-                )
+        for stage_idx, stage in enumerate(self.stages):  # type: ignore
+            for module_idx, module in enumerate(stage.modules):
+                if module.software_environment not in env_ids:
+                    errors.append(
+                        Finding(
+                            f"Software environment with id '{module.software_environment}' is not declared. It should be listed as part of the stanza software_environments within the benchmarking YAML header.",
+                            f"stages[{stage_idx}].modules[{module_idx}].software_environment",
+                            token=module.software_environment,
+                            code="unknown-environment",
+                            suggestion=closest(
+                                module.software_environment,
+                                sorted(env_ids),
+                            ),
+                        )
+                    )
 
         validators = self.validators  # type: ignore
         if validators and validators.env and validators.env not in env_ids:
             errors.append(
-                f"Software environment with id '{validators.env}' for validators is not declared."
+                Finding(
+                    f"Software environment with id '{validators.env}' for validators is not declared.",
+                    "validators.env",
+                    token=validators.env,
+                    code="unknown-environment",
+                    suggestion=closest(validators.env, sorted(env_ids)),
+                )
             )
 
         # Check metric collectors
         if self.metric_collectors:  # type: ignore
-            for collector in self.metric_collectors:  # type: ignore
+            for collector_idx, collector in enumerate(self.metric_collectors):  # type: ignore
                 if collector.software_environment not in env_ids:
                     errors.append(
-                        f"Software environment with id '{collector.software_environment}' for metric collector '{collector.id}' is not declared."
+                        Finding(
+                            f"Software environment with id '{collector.software_environment}' for metric collector '{collector.id}' is not declared.",
+                            f"metric_collectors[{collector_idx}].software_environment",
+                            code="unknown-environment",
+                        )
                     )
 
                 # Validate metric collector inputs
@@ -480,12 +597,18 @@ class BenchmarkValidator:
 
                     if input_id not in output_ids:
                         errors.append(
-                            f"Input with id '{input_id}' for metric collector '{collector.id}' is not valid."
+                            Finding(
+                                f"Input with id '{input_id}' for metric collector '{collector.id}' is not valid.",
+                                f"metric_collectors[{collector_idx}].inputs",
+                                token=input_id,
+                                code="unknown-input",
+                                suggestion=closest(input_id, output_ids),
+                            )
                         )
 
     # Note: The old validate_structure method has been split into:
     # - validate_model_structure() for pure model validation (above)
-    # - validate_execution_context() in the Benchmark class for path validation
+    # - plan_errors() in the Benchmark class for path validation
 
     # Utility methods
 

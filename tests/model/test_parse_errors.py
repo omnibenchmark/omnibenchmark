@@ -4,7 +4,8 @@ import warnings
 
 import pytest
 
-from omnibenchmark.model.benchmark import Benchmark, load_yaml_with_lines
+from omnibenchmark.model.benchmark import Benchmark
+from omnibenchmark.model.diagnostics import load_yaml_with_source_map
 from omnibenchmark.model.validation import BenchmarkParseError
 
 
@@ -59,15 +60,14 @@ version: "1.0"
         yaml_file = tmp_path / "test.yaml"
         yaml_file.write_text(yaml_content)
 
-        data, line_map = load_yaml_with_lines(yaml_file)
+        data, source_map = load_yaml_with_source_map(yaml_file.read_text())
 
         # Data should be loaded correctly
         assert data["id"] == "test"
         assert data["description"] == "test description"
         assert data["version"] == "1.0"
 
-        # Line map should exist
-        assert isinstance(line_map, dict)
+        assert source_map.get("description").line == 2
 
     def test_line_tracking_preserves_data_integrity(self, tmp_path):
         """Test that line tracking doesn't corrupt data."""
@@ -95,7 +95,7 @@ outputs: []
         yaml_file.write_text(yaml_content)
 
         # Load with line tracking
-        data, line_map = load_yaml_with_lines(yaml_file)
+        data, source_map = load_yaml_with_source_map(yaml_file.read_text())
 
         # Verify data integrity
         assert data["id"] == "test_benchmark"

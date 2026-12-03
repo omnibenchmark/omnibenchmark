@@ -10,6 +10,7 @@ from omnibenchmark.cli.config import config
 from omnibenchmark.cli.create import create
 from omnibenchmark.cli.dashboard import dashboard
 from omnibenchmark.cli.describe import describe
+from omnibenchmark.cli.formatting import show_plan_warnings
 from omnibenchmark.cli.remote import remote
 from omnibenchmark.cli.run import run
 from omnibenchmark.cli.validate import validate
@@ -67,6 +68,7 @@ def cli(ctx):
     OmniBenchmark Command Line Interface (CLI).
     """
     ctx.ensure_object(dict)
+    show_plan_warnings()
 
 
 # Add subcommands to the CLI

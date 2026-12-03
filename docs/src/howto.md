@@ -273,6 +273,109 @@ This creates a benchmark directory with:
 - `envs/` - software environment definitions
 - `.git/` - initialized git repository
 
+## Check a plan from an editor or CI
+
+`ob validate plan` prints a readable report by default. Two other formats
+suit tools:
+
+```bash
+ob validate plan benchmark.yaml --format gcc    # file:line:col: severity: message
+ob validate plan benchmark.yaml --format json   # findings with ranges and codes
+```
+
+Each finding is one line in `gcc` format, which most editors read without
+a plugin: VS Code problem matchers, Vim's `errorformat`, Sublime's
+`file_regex`, Emacs `compilation-mode`. Findings with no known location point
+at `1:1`. The exit code is 1 when there is an error; warnings alone exit 0,
+or 1 with `--strict`.
+
+The `json` output is `{"version": 1, "diagnostics": [...]}`. Each diagnostic
+has `severity`, `code`, `message`, `path` (the YAML path, e.g.
+`stages[1].modules[0].software_environment`), `file`, `range` (1-based
+`line`, `column`, `end_line`, `end_column`, end exclusive, or `null`) and
+`suggestion`, the closest valid id when one is close, and `fix`, the edit that
+applies it: `{"range": ..., "text": ...}`, or `null`. The fix range covers the
+id or key alone, without quotes. `code` names the kind
+of finding, e.g. `unknown-input`, `unknown-environment`, `unknown-stage`,
+`missing-field`, `requires-api-version`, `yaml-syntax`;
+`ob validate plan --help` lists them all. A value of the wrong type is
+`invalid-type`; a value that breaks a rule with no code of its own is
+`invalid-value`. A JSON schema of the plan reports `yaml-syntax`,
+`missing-field`, `invalid-type` and `unknown-key` too, so an editor that uses
+both can pass these to `--ignore`.
+
+One run reports every rule the plan breaks. Rules that relate fields, such as
+an input naming an output, are checked once each field has a valid type.
+
+Keys that no field reads, such as `inptus:`, are `unknown-key` errors; see
+[Unknown keys and your own keys](#unknown-keys-and-your-own-keys).
+
+An editor can check an unsaved buffer by piping it in:
+
+```bash
+ob validate plan --format json --stdin-filename path/to/benchmark.yaml < buffer
+```
+
+Diagnostics then name that path, and environment files and validator scripts
+resolve against its directory. The file itself need not exist.
+
+`--ignore` drops findings by code and `--select` keeps only the given codes.
+Both take comma-separated codes or repeat:
+
+```bash
+# Check the plan before its environment files and validator scripts exist
+ob validate plan benchmark.yaml --ignore missing-file
+# Fail on warnings, except deprecations
+ob validate plan benchmark.yaml --strict --ignore deprecated
+# Only unknown keys (a misspelled required key is a missing-field)
+ob validate plan benchmark.yaml --select unknown-key
+```
+
+## Unknown keys and your own keys
+
+A key that no field of the plan reads is an unknown key. `ob validate plan`
+reports it as an `unknown-key` error, with the closest field as a suggestion,
+and exits 1:
+
+```
+plan.yaml:31:5: error: Unknown key 'inptus' (perhaps you meant 'inputs'?); it is ignored.
+```
+
+`ob run` warns and ignores the key, then runs the plan. A typo still changes
+what runs: with `inptus:`, the stage runs with no inputs.
+
+```
+WARN: line 31: Unknown key 'inptus' (perhaps you meant 'inputs'?); it is ignored.
+```
+
+A misspelled required field, such as `idd:`, is reported once, as part of its
+`missing-field` error. Unknown keys are reported even when the plan fails to
+load.
+
+These are never unknown keys:
+
+- keys that start with `x-`, at any level: they are yours, for notes or to
+  hold YAML anchors;
+- parameter keys, which are passed to the module as they are;
+- the ids under `software_environments:` when it is written as a mapping;
+- YAML merge keys (`<<:`).
+
+An `x-` key can hold what several modules share:
+
+```yaml
+x-repo: &repo
+  url: https://github.com/omnibenchmark/clustering_example_method.git
+  commit: 1a2b3c4
+
+stages:
+  - id: methods
+    modules:
+      - id: kmeans
+        software_environment: python
+        repository: *repo
+        x-note: k chosen by hand, see issue 12
+```
+
 ## Set the default author for new benchmarks and modules
 
 `ob create benchmark` and `ob create module` prefill the author name and email

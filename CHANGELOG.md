@@ -3,6 +3,13 @@
 This document records all notable changes to `omnibenchmark`.
 This project adheres to [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## Unreleased
+
+- feat: `ob validate plan --format gcc|json` for editors and CI: every finding has a location, a code and, where one is close, a suggested fix; `--strict`, `--ignore` / `--select` by code, and `--stdin-filename` for an unsaved buffer (#439)
+- feat(breaking)!: `ob validate plan` fails on keys no field reads, such as `inptus:`; keys that start with `x-` are exempt; `ob run` warns about them and still runs the plan (#439)
+- fix: `ob validate plan` and `ob run` report every rule a plan breaks, each at the line that causes it; malformed values no longer end as an "Unexpected error" (#439)
+- fix: the inconsistent parameter keys warning is a regular warning, and the legacy `values:` warning shows the mapping to write (#439)
+
 ## [0.8.0](https://github.com/omnibenchmark/omnibenchmark/releases/tag/v0.8.0) (Nov 26th 2026)
 
 - feat: `ob describe plan [--json]` prints a plan's identity (#414)

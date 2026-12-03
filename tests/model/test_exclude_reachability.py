@@ -7,6 +7,7 @@ valid upstream lineage, so they would expand to zero nodes at run time.
 import textwrap
 from pathlib import Path
 
+
 from omnibenchmark.model import Benchmark
 
 _HEADER = """
@@ -84,6 +85,9 @@ def test_zero_node_module_is_flagged(tmp_path):
     assert "PCA/pc" in errors[0]
     assert "feat.out" in errors[0]
     assert "can never run" in errors[0]
+    assert model.lineage_errors() == errors
+    assert model.execution_context_errors(tmp_path) == []
+    assert model.plan_errors(tmp_path) == errors
 
 
 # A scatter below a node-grouped gather takes the gather's output plus an

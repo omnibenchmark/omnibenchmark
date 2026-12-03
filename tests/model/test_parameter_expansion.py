@@ -5,6 +5,7 @@ import warnings
 import pytest
 
 from omnibenchmark.model.benchmark import Benchmark, _warn_if_disjoint_parameter_keys
+from omnibenchmark.model.diagnostics import PlanWarning
 
 
 @pytest.mark.short
@@ -440,8 +441,8 @@ stages:
 
 
 @pytest.mark.short
-def test_disjoint_parameter_keys_raises_warning(capsys):
-    """Disjoint parameter keys across list items should print a prominent warning to stderr.
+def test_disjoint_parameter_keys_raises_warning():
+    """Disjoint parameter keys across list items raise a located PlanWarning.
 
     The common mistake:
         parameters:
@@ -478,16 +479,16 @@ stages:
       - id: test.output
         path: test.csv
 """
-    Benchmark.from_yaml(yaml_content)
+    with pytest.warns(PlanWarning, match="inconsistent keys") as caught:
+        Benchmark.from_yaml(yaml_content)
 
-    err = capsys.readouterr().err
-    assert "inconsistent" in err.lower()
-    assert "selection_type" in err
-    assert "number_selected" in err
+    [finding] = [w.message.args[0] for w in caught if w.category is PlanWarning]
+    assert "selection_type" in finding and "number_selected" in finding
+    assert finding.path == "stages[0].modules[0].parameters"
 
 
 @pytest.mark.short
-def test_non_disjoint_parameter_keys_no_warning(capsys):
+def test_non_disjoint_parameter_keys_no_warning(recwarn):
     """Parameters with identical key sets (a value grid) should not trigger a warning."""
     yaml_content = """
 id: test_benchmark
@@ -517,20 +518,18 @@ stages:
         path: test.csv
 """
     Benchmark.from_yaml(yaml_content)
-
-    err = capsys.readouterr().err
-    assert "inconsistent" not in err.lower()
+    assert not [w for w in recwarn if w.category is PlanWarning]
 
 
 @pytest.mark.short
-def test_disjoint_warning_none_parameters(capsys):
+def test_disjoint_warning_none_parameters(recwarn):
     """No warning when parameters is None."""
     _warn_if_disjoint_parameter_keys(None)
-    assert capsys.readouterr().err == ""
+    assert not recwarn
 
 
 @pytest.mark.short
-def test_disjoint_warning_legacy_values_no_params(capsys):
+def test_disjoint_warning_legacy_values_no_params(recwarn):
     """No warning when parameter items have no dict params (legacy values format)."""
     from omnibenchmark.model.benchmark import Parameter
 
@@ -539,11 +538,11 @@ def test_disjoint_warning_legacy_values_no_params(capsys):
         Parameter(id="p2", values=["--k", "10"]),
     ]
     _warn_if_disjoint_parameter_keys(params)
-    assert capsys.readouterr().err == ""
+    assert not recwarn
 
 
 @pytest.mark.short
-def test_disjoint_warning_single_parameter(capsys):
+def test_disjoint_warning_single_parameter(recwarn):
     """No warning when there is only one parameter item."""
     yaml_content = """
 id: test_benchmark
@@ -570,51 +569,19 @@ stages:
         path: test.csv
 """
     Benchmark.from_yaml(yaml_content)
-    assert "inconsistent" not in capsys.readouterr().err.lower()
+    assert not [w for w in recwarn if w.category is PlanWarning]
 
 
 @pytest.mark.short
-def test_disjoint_warning_with_line_map(capsys):
-    """Line hint is included in warning when line_map contains a parameters[0] key."""
+def test_disjoint_warning_suggests_one_item():
     from omnibenchmark.model.benchmark import Parameter
 
     params = [
         Parameter(id="p1", params={"alpha": 0.1}),
         Parameter(id="p2", params={"beta": 0.5}),
     ]
-    line_map = {"stages[0].modules[0].parameters[0]": 42}
-    _warn_if_disjoint_parameter_keys(params, line_map)
-    err = capsys.readouterr().err
-    assert "inconsistent" in err.lower()
-    assert "line 42" in err
-
-
-@pytest.mark.short
-def test_disjoint_warning_metric_collector(capsys):
-    """Disjoint parameter keys on a MetricCollector also trigger a warning."""
-    from omnibenchmark.model.benchmark import MetricCollector
-
-    MetricCollector.model_validate(
-        {
-            "id": "test_collector",
-            "name": "Test Collector",
-            "software_environment": "python",
-            "repository": {
-                "url": "https://github.com/test/test.git",
-                "commit": "abc123",
-            },
-            "inputs": ["test.output"],
-            "outputs": [{"id": "metrics.json", "path": "metrics.json"}],
-            "parameters": [
-                {"id": "p1", "params": {"metric_type": ["rmse", "mae"]}},
-                {"id": "p2", "params": {"cutoff": 100}},
-            ],
-        }
-    )
-    err = capsys.readouterr().err
-    assert "inconsistent" in err.lower()
-    assert "metric_type" in err
-    assert "cutoff" in err
+    with pytest.warns(PlanWarning, match=r"`- \{alpha: \.\.\., beta: \.\.\.\}`"):
+        _warn_if_disjoint_parameter_keys(params, "metric_collectors[0].parameters")
 
 
 @pytest.mark.short

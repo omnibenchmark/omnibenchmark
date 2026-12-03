@@ -1,9 +1,10 @@
 """CLI commands for validation of benchmarks and modules."""
 
+import json
 import re
-import warnings
+import sys
 from pathlib import Path
-from typing import Optional, TextIO
+from typing import Optional, Set, Tuple
 
 import click
 import yaml
@@ -19,10 +20,9 @@ from omnibenchmark.core.repository_utils import (
     cleanup_temp_repositories,
 )
 from omnibenchmark.core.validate import ValidationResult, format_validation_results
-from omnibenchmark.core.validators import declared_validators, missing_scripts
 from omnibenchmark.logging import logger
-from omnibenchmark.model import Benchmark as BenchmarkModel
-from omnibenchmark.model.validation import BenchmarkParseError, ValidationError
+from omnibenchmark.model.diagnostics import CODES
+from omnibenchmark.model.validation import BenchmarkParseError
 
 
 def format_pydantic_errors(e: PydanticValidationError) -> str:
@@ -49,112 +49,156 @@ def validate(ctx):
     ctx.ensure_object(dict)
 
 
-@validate.command("plan")
-@click.argument("benchmark", type=click.Path(exists=True))
+_CODE_LIST = ", ".join(CODES)
+_CODE_EPILOG = "\b\nDiagnostic codes:\n" + "\n".join(
+    f"  {code:<22} {description}" for code, description in CODES.items()
+)
+
+
+def _codes(ctx, param, values: Tuple[str, ...]) -> Set[str]:
+    codes = {code.strip() for value in values for code in value.split(",")}
+    codes.discard("")
+    unknown = sorted(codes - CODES.keys())
+    if unknown:
+        raise click.BadParameter(
+            f"unknown code(s) {', '.join(unknown)}. Known: {_CODE_LIST}."
+        )
+    return codes
+
+
+@validate.command("plan", epilog=_CODE_EPILOG)
+@click.argument("benchmark", required=False, type=click.Path())
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["text", "gcc", "json"]),
+    default="text",
+    show_default=True,
+    help=(
+        "text: readable report. gcc: one 'file:line:col: severity: message' "
+        "line per finding, for editors and CI. json: findings with ranges "
+        "and codes."
+    ),
+)
+@click.option(
+    "--strict", is_flag=True, default=False, help="Exit with 1 on warnings too."
+)
+@click.option(
+    "--ignore",
+    "ignore",
+    multiple=True,
+    metavar="CODE[,CODE...]",
+    callback=_codes,
+    help=(
+        "Drop diagnostics with these codes; comma-separated or repeated. "
+        "--ignore missing-file skips the file system checks. "
+        f"Codes: {_CODE_LIST}."
+    ),
+)
+@click.option(
+    "--select",
+    "select",
+    multiple=True,
+    metavar="CODE[,CODE...]",
+    callback=_codes,
+    help=(
+        "Keep only diagnostics with these codes; comma-separated or repeated. "
+        "Codes as for --ignore."
+    ),
+)
+@click.option(
+    "--stdin-filename",
+    metavar="PATH",
+    help=(
+        "Read the plan from stdin, e.g. an unsaved editor buffer, and check it "
+        "as if saved at PATH: diagnostics name PATH and relative files resolve "
+        "against its directory. PATH need not exist."
+    ),
+)
 @click.pass_context
-def validate_plan(ctx, benchmark: str):
+def validate_plan(
+    ctx,
+    benchmark: Optional[str],
+    output_format: str,
+    strict: bool,
+    ignore: Set[str],
+    select: Set[str],
+    stdin_filename: Optional[str],
+):
     """Validate benchmark YAML plan structure.
 
+    \b
     Checks:
     - YAML syntax is valid
     - Required fields are present
     - Data types are correct
     - References between stages/modules are valid
     - Software environment backends are properly configured
+
+    Exits with 1 when any error is found, or any warning with --strict.
+    Diagnostics dropped by --ignore or --select count for neither.
     """
-    logger.info(f"Validating benchmark plan: {benchmark}")
+    from omnibenchmark.core.lint import lint_plan
+
+    content = None
+    if stdin_filename:
+        if benchmark not in (None, "-"):
+            raise click.UsageError("Give BENCHMARK or --stdin-filename, not both.")
+        benchmark = stdin_filename
+        content = sys.stdin.buffer.read()
+    elif benchmark is None:
+        raise click.UsageError("Missing argument 'BENCHMARK'.")
+    elif not Path(benchmark).exists():
+        raise click.BadParameter(
+            f"Path '{benchmark}' does not exist.", param_hint="'BENCHMARK'"
+        )
 
     if not (benchmark.endswith(".yaml") or benchmark.endswith(".yml")):
         raise click.UsageError(
             "Invalid benchmark input. Please provide a valid YAML file path."
         )
 
-    # Set up custom warning handler for FutureWarnings
-    def custom_warning_handler(
-        message: Warning | str,
-        category: type[Warning],
-        filename: str,
-        lineno: int,
-        file: TextIO | None = None,
-        line: str | None = None,
-    ) -> None:
-        if category is FutureWarning:
-            formatted_msg = _format_warning_message(str(message))
-            logger.warning(formatted_msg)
-        else:
-            # For non-FutureWarnings, use default behavior
-            old_showwarning(message, category, filename, lineno, file, line)
+    if output_format == "text":
+        logger.info(f"Validating benchmark plan: {benchmark}")
 
-    # Store old warning handler and install custom one
-    old_showwarning = warnings.showwarning
-    # ty rejects any assignment to a module function, even an identical signature
-    warnings.showwarning = custom_warning_handler  # ty: ignore[invalid-assignment]
+    diagnostics = [
+        d
+        for d in lint_plan(Path(benchmark), content)
+        if d.code not in ignore and (not select or d.code in select)
+    ]
+    has_errors = any(d.is_error for d in diagnostics)
+    failed = has_errors or (strict and bool(diagnostics))
 
-    # Ensure FutureWarnings are always shown
-    warnings.simplefilter("always", FutureWarning)
-
-    try:
-        # Load and validate as a Benchmark model
-        # This validates YAML syntax, required fields, data types, and references
-        benchmark_path = Path(benchmark)
-        benchmark_model = BenchmarkModel.from_yaml(benchmark_path)
-
-        if benchmark_model is None:
-            logger.error("Error: Failed to parse YAML as a valid OmniBenchmark.")
-            ctx.exit(1)
-
-        # Validate execution context (software environments, paths) WITHOUT creating output directory
-        # We only need the benchmark directory (parent of YAML file) for resolving relative paths
-        benchmark_dir = benchmark_path.parent.absolute()
-        benchmark_model.validate_execution_context(benchmark_dir)
-
-        # Checked here, not in validate_execution_context: a missing optional
-        # check must not stop `ob run`.
-        missing = missing_scripts(declared_validators(benchmark_model, benchmark_dir))
-        if missing:
-            logger.error(f"Error: Validator script(s) not found: {', '.join(missing)}")
-            ctx.exit(1)
-
-        logger.info("✅ Benchmark YAML plan validation passed.")
-
-    except FileNotFoundError:
-        logger.error("Error: Benchmark YAML file not found.")
-        ctx.exit(1)
-
-    except yaml.YAMLError as e:
-        logger.error(f"Error: YAML file format error: {e}")
-        ctx.exit(1)
-
-    except PydanticValidationError as e:
-        # Handle Pydantic validation errors with detailed field information
-        logger.error(f"Error: {format_pydantic_errors(e)}")
-        ctx.exit(1)
-
-    except BenchmarkParseError as e:
-        logger.error(
-            f"Error: Failed to parse YAML as a valid OmniBenchmark: {e.message}"
+    if output_format == "json":
+        click.echo(
+            json.dumps(
+                {
+                    "version": 1,
+                    "diagnostics": [d.to_dict() for d in diagnostics],
+                },
+                indent=2,
+            )
         )
+    elif output_format == "gcc":
+        for d in diagnostics:
+            click.echo(d.format_gcc())
+    else:
+        for d in diagnostics:
+            line = d.span.line if d.span else None
+            if d.is_error:
+                where = f"{d.file}:{line}: " if line else ""
+                logger.error(f"Error: {where}{d.message}")
+            else:
+                logger.warning(_format_warning_message(d.message, line))
+        if not failed:
+            logger.info("✅ Benchmark YAML plan validation passed.")
+        elif not has_errors:
+            logger.error(
+                "Benchmark YAML plan validation failed: --strict treats warnings as errors."
+            )
+
+    if failed:
         ctx.exit(1)
-
-    except ValueError as e:
-        logger.error(f"Error: Failed to parse YAML as a valid OmniBenchmark: {str(e)}")
-        ctx.exit(1)
-
-    except ValidationError as e:
-        # Handle validation errors from validate_execution_context
-        logger.error(f"Error: {e}")
-        ctx.exit(1)
-
-    except click.exceptions.Exit:
-        raise
-
-    except Exception as e:
-        logger.error(f"Error: An unexpected error occurred: {e}")
-        ctx.exit(1)
-
-    finally:
-        # Restore original warning handler
-        warnings.showwarning = old_showwarning
 
 
 @validate.command("module")
@@ -321,48 +365,22 @@ def validate_outputs(ctx, benchmark, out_dir, cores, force):
     ctx.exit(rc)
 
 
-def _format_warning_message(message: str) -> str:
-    """Format warning message in a concise, colored format.
-
-    Args:
-        message: The warning message
-
-    Returns:
-        Formatted warning string with yellow color
-    """
-    line_num = None
-
-    # Simplify common warning messages
+def _format_warning_message(message: str, line: Optional[int] = None) -> str:
+    """A warning as a short yellow ``[WARN] line N: message``."""
     if "should be a string" in message:
-        # Extract field name, line number, and value from message
         field_match = re.search(
-            r"Field '(\w+)' should be a string(?: \(line (\d+)\))?\. Found \w+ value: ([\d.]+)\.",
+            r"Field '(\w+)' should be a string\. Found \w+ value: ([\d.]+)\.",
             message,
         )
         if field_match:
-            field_name = field_match.group(1)
-            line_num = field_match.group(2)
-            value = field_match.group(3)
+            field_name, value = field_match.groups()
             message = f"Field '{field_name}' should be quoted in YAML (found: {value})"
     elif "entries' field in inputs is deprecated" in message:
-        # Extract line number if present
-        line_match = re.search(r"deprecated(?: \(line (\d+)\))?", message)
-        if line_match and line_match.group(1):
-            line_num = line_match.group(1)
         message = "Use simple list format for inputs instead of 'entries' field"
-    elif "values' parameter format" in message:
-        # Extract line number if present
-        line_match = re.search(r"deprecated(?: \(line (\d+)\))?", message)
-        if line_match and line_match.group(1):
-            line_num = line_match.group(1)
-        message = "Use dict format for parameters instead of 'values' CLI args"
 
-    # Yellow color for warnings (ANSI code)
     yellow = "\033[93m"
     reset = "\033[0m"
-
-    # Add line number if found
-    line_info = f" line {line_num}:" if line_num else ""
+    line_info = f" line {line}:" if line else ""
 
     return f"{yellow}[WARN]{reset}{line_info} {message}"
 

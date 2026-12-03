@@ -1,4 +1,5 @@
 import os.path
+import warnings
 
 from pathlib import Path
 from typing import Dict, List, Set, Optional
@@ -11,6 +12,9 @@ from omnibenchmark.core._paths import (
 
 from omnibenchmark.core import _graph as graph
 from omnibenchmark.model import Benchmark as BenchmarkModel, SoftwareBackendEnum
+from omnibenchmark.model._unknown_keys import unknown_keys
+from omnibenchmark.model.diagnostics import PlanWarning, locate_all, located_warnings
+from omnibenchmark.model.validation import ValidationError
 from omnibenchmark.core._mc_output import format_mc_output
 
 from ._dag_builder import DAGBuilder
@@ -80,11 +84,23 @@ class BenchmarkExecution:
     def __init__(self, benchmark_yaml: Path, out_dir: Path = Path("out")):
         self.context = ExecutionContext(benchmark_yaml, out_dir)
 
-        self.model = BenchmarkModel.from_yaml(benchmark_yaml)
+        self.model, source_map = BenchmarkModel.from_yaml_with_source_map(
+            benchmark_yaml
+        )
 
-        # Validate execution context separately from pure model validation
-        # Pure model validation happens automatically via Pydantic
-        self.model.validate_execution_context(self.context.directory)
+        # Pydantic validates the model on load; these two need the whole plan
+        # and the benchmark directory.
+        # `ob validate plan` fails on these; a run only warns, since a typo
+        # such as `inptus:` changes what runs.
+        with located_warnings(source_map):
+            for finding in unknown_keys(BenchmarkModel, source_map):
+                warnings.warn(finding, PlanWarning, stacklevel=2)
+
+        errors = self.model.plan_errors(self.context.directory)
+        if errors:
+            error = ValidationError(errors)
+            error.diagnostics = locate_all(errors, source_map, benchmark_yaml)
+            raise error
 
         # Use DAGBuilder to construct the computational graph
         # TODO: why does the DAG needs out_dir?
