@@ -286,7 +286,7 @@ class Storage(BaseModel):
                     "storage.api",
                     code="deprecated",
                 ),
-                DeprecationWarning,
+                FutureWarning,
                 stacklevel=2,
             )
         return v
