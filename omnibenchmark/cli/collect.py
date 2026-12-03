@@ -156,6 +156,20 @@ def _build_record(out_dir: Path, perf_file: Path) -> Optional[Dict[str, Any]]:
 
     rel_parts = perf_file.relative_to(out_dir).parts[:-1]  # drop filename
     group, segments = _segments(list(rel_parts))
+    node_dir = "/".join(rel_parts)
+    lineage = perf_file.parent / "lineage.json"
+    if lineage.exists() and (not segments or segments[-1][3] != node_dir):
+        # A gather placed by `path:` (007 §3.2): its directory names no node,
+        # its manifest does. A grouped one sits inside its group node.
+        try:
+            node = json.loads(lineage.read_text())
+            stage, module = node["stage"], node["module"]
+        except (json.JSONDecodeError, OSError, KeyError, TypeError):
+            logger.warning(f"No stage/module in {lineage}; skipping.")
+            return None
+        if not segments:
+            group = ""  # a global gather has no dataset
+        segments.append((stage, module, ".default", node_dir))
     if not segments:
         logger.warning(f"Unexpected path layout for {perf_file}; skipping.")
         return None
