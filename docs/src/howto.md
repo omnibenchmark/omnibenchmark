@@ -300,9 +300,9 @@ of finding, e.g. `unknown-input`, `unknown-environment`, `unknown-stage`,
 `missing-field`, `requires-api-version`, `yaml-syntax`;
 `ob validate plan --help` lists them all. A value of the wrong type is
 `invalid-type`; a value that breaks a rule with no code of its own is
-`invalid-value`. A JSON schema of the plan reports `yaml-syntax`,
-`missing-field`, `invalid-type` and `unknown-key` too, so an editor that uses
-both can pass these to `--ignore`.
+`invalid-value`. The [JSON schema of the plan](#complete-and-check-a-plan-as-you-type)
+reports `yaml-syntax`, `missing-field`, `invalid-type` and `unknown-key` too,
+so an editor that uses both can pass these to `--ignore`.
 
 One run reports every rule the plan breaks. Rules that relate fields, such as
 an input naming an output, are checked once each field has a valid type.
@@ -329,6 +329,75 @@ ob validate plan benchmark.yaml --ignore missing-file
 ob validate plan benchmark.yaml --strict --ignore deprecated
 # Only unknown keys (a misspelled required key is a missing-field)
 ob validate plan benchmark.yaml --select unknown-key
+```
+
+## Complete and check a plan as you type
+
+`ob schema` prints a JSON schema of the plan. An editor with YAML support
+reads it to complete keys and values, show the description of a field on
+hover, and mark a misspelled key, a missing field or a value of the wrong type
+while you type. The schema describes the plan as the installed `ob` reads it,
+so write it again after an upgrade:
+
+```bash
+ob schema > plan.schema.json
+```
+
+Name it in the first line of the plan. The path is relative to the plan:
+
+```yaml
+# yaml-language-server: $schema=plan.schema.json
+id: my_benchmark
+```
+
+This line is read by [yaml-language-server](https://github.com/redhat-developer/yaml-language-server),
+which is behind the YAML extension of VS Code and the YAML support of Neovim,
+Helix, Emacs and Sublime Text. JetBrains IDEs take the file under
+*Languages & Frameworks > Schemas and DTDs > JSON Schema Mappings*. In VS Code
+you can also map the schema to your plans in `.vscode/settings.json`, and
+leave the plans as they are:
+
+```json
+{
+  "yaml.schemas": {
+    "./plan.schema.json": ["benchmark*.yaml"]
+  }
+}
+```
+
+The schema checks the structure of the plan only. It does not know that an
+input names an output of an earlier stage, or that an environment file exists:
+`ob validate plan` checks those. Fields and values that a plan should no
+longer use, such as `metric_collectors`, are left out of completion and marked
+as deprecated.
+
+To see what `ob validate plan` finds in VS Code's *Problems* panel, add a task
+to `.vscode/tasks.json` and run it on the open plan with *Tasks: Run Task*:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "ob validate plan",
+      "type": "shell",
+      "command": "ob validate plan --format gcc ${file}",
+      "presentation": { "reveal": "never" },
+      "problemMatcher": {
+        "owner": "omnibenchmark",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (error|warning): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    }
+  ]
+}
 ```
 
 ## Unknown keys and your own keys

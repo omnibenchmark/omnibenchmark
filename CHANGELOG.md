@@ -3,6 +3,10 @@
 This document records all notable changes to `omnibenchmark`.
 This project adheres to [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## Unreleased
+
+- feat: `ob schema` prints a JSON schema of the plan, so editors with YAML support complete keys and values, show field descriptions and mark unknown keys while you type (#439)
+
 ## [0.8.1](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.0...v0.8.1) (2026-12-03)
 
 ### Features
