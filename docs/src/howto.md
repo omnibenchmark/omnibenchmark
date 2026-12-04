@@ -383,6 +383,11 @@ input names an output of an earlier stage, or that an environment file exists:
 as `metric_collectors`, are marked as deprecated and left out of completion. A
 deprecated value, such as `api: MINIO`, is marked too, but still offered.
 
+`ob` reads a plan as YAML 1.1 and yaml-language-server as YAML 1.2 by default,
+so the two differ on a few unquoted values, such as `yes` (a boolean for `ob`,
+a string for the editor). Set `"yaml.yamlVersion": "1.1"` in the editor to
+bring them closer, or quote such values.
+
 To see what `ob validate plan` finds in VS Code's *Problems* panel, add a task
 to `.vscode/tasks.json` and run it on the open plan with *Tasks: Run Task*:
 
