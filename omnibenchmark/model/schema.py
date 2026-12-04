@@ -32,6 +32,7 @@ AUTHORED = frozenset(
         "Stage.inputs",  # a list of output ids
         "Stage.gather",  # also one mapping, whose `from` may be a list
         "Parameter",  # any keys
+        "Resources",  # integers also as strings: pydantic coerces them
         "Parameter.values",  # scalars, read as strings
     }
 )
@@ -39,6 +40,8 @@ AUTHORED = frozenset(
 _NULL: Dict[str, Any] = {"type": "null"}
 _STRING: Dict[str, Any] = {"type": "string"}
 _OWN_KEYS: Dict[str, Any] = {f"^{EXTENSION_PREFIX}": {}}
+#: The strings pydantic reads as an integer, such as `cores: "4"`.
+_INTEGER_STRING = r"^\s*[+-]?[0-9][0-9_]*(\.0*)?\s*$"
 
 
 def _ref(name: str) -> Dict[str, Any]:
@@ -75,13 +78,24 @@ def _tidy(node: Dict[str, Any]) -> None:
     # an author means.
     if "default" in node and node["default"] is None:
         del node["default"]
-    # `anyOf: [T, null]` hides the description of the field on hover.
+    # `anyOf: [T, null]` hides the description of the field on hover: an
+    # editor shows that of the option. A `$ref` option cannot join `type`, so
+    # it takes the description.
     options = node.get("anyOf", [])
     if len(options) == 2 and options[1] == _NULL:
         option = options[0]
         if isinstance(option.get("type"), str):
             del node["anyOf"]
             node.update({**option, "type": [option["type"], "null"]})
+        elif "$ref" in option and "description" in node:
+            option["description"] = node["description"]
+    # The loader reads `cores: "4"` as 4. `pattern` applies to strings only.
+    types = node.get("type")
+    types = [types] if isinstance(types, str) else types or []
+    if "integer" in types:
+        node["type"] = ["integer", "string", *(t for t in types if t == "null")]
+        node["pattern"] = _INTEGER_STRING
+        node["patternErrorMessage"] = "Expected a whole number."
     if "properties" in node:
         node["additionalProperties"] = False
         node["patternProperties"] = _OWN_KEYS
@@ -119,6 +133,7 @@ def plan_json_schema() -> Dict[str, Any]:
     # `software_environments: {env_id: {...}}`: the key is the id.
     by_id = deepcopy(defs["SoftwareEnvironment"])
     by_id["required"] = [key for key in by_id.get("required", []) if key != "id"]
+    by_id["properties"]["id"]["doNotSuggest"] = True
     defs["SoftwareEnvironmentById"] = by_id
     top["software_environments"] = _reshape(
         top["software_environments"],
@@ -148,20 +163,19 @@ def plan_json_schema() -> Dict[str, Any]:
     )
 
     # `inputs: [a, b]`. The model holds a list of `{entries: [a, b]}`, which a
-    # plan may still write.
+    # plan may still write, but not mixed with ids: a list that is not all
+    # strings is all collections.
+    collection = defs["InputCollection"]["properties"]
+    collection["entries"] = _deprecated(
+        collection["entries"], "`entries` is deprecated; write `inputs: [a, b]`."
+    )
     stage["inputs"] = _reshape(
         stage["inputs"],
         {
             "type": ["array", "null"],
-            "items": {
-                "anyOf": [
-                    _STRING,
-                    _deprecated(
-                        _ref("InputCollection"),
-                        "`entries` is deprecated; write `inputs: [a, b]`.",
-                    ),
-                ]
-            },
+            "items": {"anyOf": [_STRING, _ref("InputCollection")]},
+            "if": {"items": _STRING},
+            "else": {"items": _ref("InputCollection")},
         },
     )
 
@@ -187,7 +201,8 @@ def plan_json_schema() -> Dict[str, Any]:
 
     # A parameter is the mapping of its keys. `params` is how the model holds
     # them and `id` is generated, so neither is offered.
-    values = defs["Parameter"]["properties"]["values"]
+    parameter = defs["Parameter"]["properties"]
+    values = parameter["values"]
     defs["Parameter"] = {
         "title": "Parameter",
         "description": (
@@ -197,6 +212,7 @@ def plan_json_schema() -> Dict[str, Any]:
         ),
         "type": "object",
         "properties": {
+            "id": {**parameter["id"], "doNotSuggest": True},
             "values": _deprecated(
                 {
                     "description": values["description"],
@@ -204,7 +220,7 @@ def plan_json_schema() -> Dict[str, Any]:
                     "items": {"type": ["string", "number", "boolean"]},
                 },
                 "`values` is deprecated; write the parameters as a mapping.",
-            )
+            ),
         },
         "additionalProperties": True,
     }

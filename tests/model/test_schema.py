@@ -119,6 +119,26 @@ def test_the_plans_in_the_repo_include_valid_and_invalid_ones(errors):
         ("group_by: data}", "group_by: data, x-note: x}", "stages/1/gather", "x-note"),
         ("from: counts,", "from: [],", "stages/1/gather/from", ""),
         ("inputs: [counts]", "inputs: counts", "stages/1/inputs", "type"),
+        # Ids and `{entries: [...]}` do not mix.
+        (
+            "inputs: [counts]",
+            "inputs: [counts, {entries: [counts]}]",
+            "stages/1/inputs/0",
+            "",
+        ),
+        (
+            "  - id: all\n",
+            "  - id: all\n    resources: {cores: many}\n",
+            "stages/1/resources",
+            "",
+        ),
+        (
+            "  - id: all\n",
+            "  - id: all\n    resources: {cores: 0}\n",
+            "stages/1/resources",
+            "",
+        ),
+        ("{k: [1, 2],", "{id: 1, k: [1, 2],", "stages/0/modules/0/parameters/0/id", ""),
         ("{description: h}", "{cnoda: e.yml}", "software_environments/host", ""),
         ("{k: [1, 2], anything: x}", "k", "stages/0/modules/0/parameters/0", ""),
     ],
@@ -150,6 +170,8 @@ def test_bad_plan_fails(old, new, where, what, errors, tmp_path):
         ("{k: [1, 2], anything: x}", "{values: [--k, 1]}"),
         ('version: "1.0"', "version: 1.0"),
         ("commit: abc}}", "commit: 1234567}}"),
+        # pydantic reads these strings as integers.
+        ("  - id: all\n", "  - id: all\n    resources: {cores: '4', gpu: 1}\n"),
         ("id: t\n", "id: t\nstorage: https://s3.example.org\nstorage_api: S3\n"),
         ("id: t\n", "id: t\nstorage: {endpoint: https://s3.example.org}\n"),
         # Optional fields may be empty.
@@ -170,6 +192,123 @@ def test_what_the_loader_accepts_passes(old, new, errors, tmp_path):
     assert errors(plan.read_text()) == []
 
 
+FULL = """\
+id: t
+name: n
+description: d
+version: 1.0
+benchmarker: me
+authors: [me]
+api_version: 0.7.0
+software_backend: conda
+software_environments:
+  - {id: env, conda: env.yml, description: e}
+storage: {endpoint: https://s3.example.org, api: S3, bucket_name: b}
+provenance: {canonical_url: https://example.org}
+stages:
+  - id: data
+    provides: [kind]
+    resources: {cores: 2, mem_mb: 100}
+    modules:
+      - id: d
+        name: n
+        software_environment: env
+        repository: {url: https://example.org/r, commit: abc, entrypoint: main}
+        parameters:
+          - {values: [--k, 1]}
+        provides: {kind: small}
+        requires_capabilities: [gpu]
+        resources: {runtime: 5}
+    outputs:
+      - {id: counts, path: counts.json}
+  - id: methods
+    inputs: [{entries: [counts]}]
+    modules:
+      - id: m
+        repository: {url: https://example.org/m, commit: abc}
+        requires: {kind: small}
+        exclude: [other]
+    outputs:
+      - {id: result, path: result.json}
+  - id: all
+    gather: [{from: result, group_by: data}]
+    modules:
+      - {id: g, repository: {url: https://example.org/g, commit: abc}}
+    outputs:
+      - {id: summary, path: summary.json}
+"""
+
+#: Put in place of every value of a plan.
+SUBSTITUTES = [None, 7, 1.5, "word", True, [], ["a"], {}, {"a": "b"}, [{"a": "b"}]]
+
+#: Where ob converts any value to a string, or reads a boolean as 1.
+LENIENT_IN_OB = ("commit", "values", "resources")
+
+
+def _paths(node, at=()):
+    if at:
+        yield at
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield from _paths(value, (*at, key))
+    elif isinstance(node, list):
+        for index, value in enumerate(node[:1]):
+            yield from _paths(value, (*at, index))
+
+
+def _mutations(text):
+    """Each plan that differs from ``text`` in one place, with the place."""
+    base = yaml.safe_load(text)
+    for at in _paths(base):
+        changes = [("set", value) for value in SUBSTITUTES]
+        if not isinstance(at[-1], int):
+            changes += [("delete", None), ("rename", None), ("own", None)]
+        for change, value in changes:
+            data = yaml.safe_load(text)
+            parent = data
+            for key in at[:-1]:
+                parent = parent[key]
+            if change == "set":
+                parent[at[-1]] = value
+            elif change == "delete":
+                del parent[at[-1]]
+            elif change == "rename":
+                parent[f"{at[-1]}zq"] = parent.pop(at[-1])
+            else:
+                parent["x-note"] = "mine"
+            yield at, f"{change} {value!r}", yaml.safe_dump(data, sort_keys=False)
+
+
+@pytest.mark.short
+@pytest.mark.parametrize("text", [GOOD, FULL], ids=["good", "full"])
+def test_agrees_with_validate_plan_on_every_single_change(text, errors, tmp_path):
+    """No false error: what the schema rejects, ob rejects. And the schema
+    catches what ob reports as structural."""
+    plan = tmp_path / "plan.yaml"
+
+    def rejected(content):
+        # The environment files of the plan do not exist.
+        found = lint_plan(plan, content.encode())
+        return [d for d in found if d.is_error and d.code != "missing-file"]
+
+    assert [d.message for d in rejected(text)] == []
+    assert errors(text) == []
+
+    false_errors, missed, checked = [], [], 0
+    for at, change, mutated in _mutations(text):
+        checked += 1
+        found = errors(mutated)
+        diagnostics = rejected(mutated)
+        structural = [d.message for d in diagnostics if d.code in STRUCTURAL]
+        if found and not diagnostics and not set(at) & set(LENIENT_IN_OB):
+            false_errors.append((at, change, found))
+        if structural and not found:
+            missed.append((at, change, structural))
+    assert checked > 300
+    assert false_errors == []
+    assert missed == []
+
+
 @pytest.mark.short
 def test_every_model_is_closed_to_unknown_keys(schema):
     open_to_any_key = {"Parameter"}
@@ -186,7 +325,7 @@ def test_fields_no_longer_to_write_are_deprecated(schema):
     defs = schema["definitions"]
     parameter = defs["Parameter"]["properties"]
     entries, values, minio = (
-        defs["Stage"]["properties"]["inputs"]["items"]["anyOf"][1],
+        defs["InputCollection"]["properties"]["entries"],
         parameter["values"],
         defs["StorageAPIEnum"]["anyOf"][1],
     )
@@ -202,11 +341,11 @@ def test_fields_no_longer_to_write_are_deprecated(schema):
     ):
         assert field["deprecated"] is True
         assert field["deprecationMessage"]
-    assert entries["$ref"] == "#/definitions/InputCollection"
     assert minio["const"] == "MINIO"
     assert defs["StorageAPIEnum"]["anyOf"][0] == {"enum": ["S3"]}
-    # What the model holds, not what a plan writes.
-    assert "params" not in parameter and "id" not in parameter
+    # What the model holds or generates, not what a plan writes.
+    assert "params" not in parameter
+    assert parameter["id"]["doNotSuggest"] is True
 
 
 @pytest.mark.short
@@ -221,9 +360,12 @@ def test_optional_field_keeps_its_description_beside_its_type(schema):
     for name in ("software_environments", "storage"):
         field = schema["properties"][name]
         assert field["description"] and "anyOf" not in field
+    stage = schema["definitions"]["Stage"]["properties"]
     for name in ("inputs", "gather"):
-        field = schema["definitions"]["Stage"]["properties"][name]
-        assert field["description"] and "anyOf" not in field
+        assert stage[name]["description"] and "anyOf" not in stage[name]
+    # A `$ref` cannot join `type`, so the option carries the description.
+    resources = stage["resources"]
+    assert resources["anyOf"][0]["description"] == resources["description"]
 
 
 @pytest.mark.short

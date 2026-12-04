@@ -367,9 +367,9 @@ leave the plans as they are:
 
 The schema checks the structure of the plan only. It does not know that an
 input names an output of an earlier stage, or that an environment file exists:
-`ob validate plan` checks those. Fields and values that a plan should no
-longer use, such as `metric_collectors`, are left out of completion and marked
-as deprecated.
+`ob validate plan` checks those. Fields that a plan should no longer use, such
+as `metric_collectors`, are marked as deprecated and left out of completion. A
+deprecated value, such as `api: MINIO`, is marked too, but still offered.
 
 To see what `ob validate plan` finds in VS Code's *Problems* panel, add a task
 to `.vscode/tasks.json` and run it on the open plan with *Tasks: Run Task*:
@@ -381,7 +381,8 @@ to `.vscode/tasks.json` and run it on the open plan with *Tasks: Run Task*:
     {
       "label": "ob validate plan",
       "type": "shell",
-      "command": "ob validate plan --format gcc ${file}",
+      "command": "ob",
+      "args": ["validate", "plan", "--format", "gcc", "${file}"],
       "presentation": { "reveal": "never" },
       "problemMatcher": {
         "owner": "omnibenchmark",
