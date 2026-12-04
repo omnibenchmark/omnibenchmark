@@ -357,7 +357,10 @@ can name it without a file of its own:
 # yaml-language-server: $schema=https://docs.omnibenchmark.org/latest/schema/plan.schema.json
 ```
 
-It follows the `main` branch and may know fields that your `ob` does not.
+`latest` follows the `main` branch and may know fields that your `ob` does
+not. Each release has its own schema, with its tag in place of `latest`
+(`.../v1.2.3/schema/plan.schema.json`), starting with the first release that
+has `ob schema`.
 
 This line is read by [yaml-language-server](https://github.com/redhat-developer/yaml-language-server),
 which is behind the YAML extension of VS Code and the YAML support of Neovim,
