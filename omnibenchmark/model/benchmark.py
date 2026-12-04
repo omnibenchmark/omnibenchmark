@@ -166,6 +166,9 @@ class RepositoryType(str, Enum):
 # (e.g. in the generated YAML reference template). Surfaced in the JSON schema as
 # `deprecatedEnum` so tooling can distinguish them from supported values.
 _DEPRECATED_STORAGE_APIS = frozenset({"MINIO"})
+# Marks a field in the JSON schema, so editors warn and do not offer it.
+# (`Field(deprecated=True)` would also warn on every read of the attribute.)
+_DEPRECATED: Dict[str, Any] = {"deprecated": True}
 
 
 class StorageAPIEnum(str, Enum):
@@ -941,6 +944,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
     metric_collectors: Optional[List[MetricCollector]] = Field(
         None,
         description="Metric collectors (deprecated: removed in api_version 0.8.0, use a gather stage)",
+        json_schema_extra=_DEPRECATED,
     )
     storage: Optional[Storage] = Field(None, description="Remote storage configuration")
     # Legacy Compatibility Fields - Migration Strategy
@@ -948,14 +952,19 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
     # They're handled via property methods that delegate to the new structured fields.
     # Future consideration: Remove after confirming no external YAML files use these fields.
     storage_api: Optional[StorageAPIEnum] = Field(
-        None, description="Storage API type (deprecated, use storage.api)"
+        None,
+        description="Storage API type (deprecated, use storage.api)",
+        json_schema_extra=_DEPRECATED,
     )
     storage_bucket_name: Optional[str] = Field(
-        None, description="Storage bucket name (deprecated, use storage.bucket_name)"
+        None,
+        description="Storage bucket name (deprecated, use storage.bucket_name)",
+        json_schema_extra=_DEPRECATED,
     )
     benchmark_yaml_spec: Optional[Union[str, float, int]] = Field(
         None,
         description="Benchmark YAML specification version (deprecated, use api_version)",
+        json_schema_extra=_DEPRECATED,
     )
     api_version: APIVersion = Field(APIVersion.V0_4_0, description="API version")
     provenance: Optional[Provenance] = Field(None, description="Lineage metadata")
