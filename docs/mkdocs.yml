@@ -45,6 +45,10 @@ extra:
   version:
     provider: mike
 
+# Publishes the plan's JSON schema at schema/plan.schema.json
+hooks:
+  - hooks.py
+
 plugins:
   - search:
       enabled: true
