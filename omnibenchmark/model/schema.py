@@ -40,8 +40,10 @@ AUTHORED = frozenset(
 _NULL: Dict[str, Any] = {"type": "null"}
 _STRING: Dict[str, Any] = {"type": "string"}
 _OWN_KEYS: Dict[str, Any] = {f"^{EXTENSION_PREFIX}": {}}
-#: The strings pydantic reads as an integer, such as `cores: "4"`.
-_INTEGER_STRING = r"^\s*[+-]?[0-9][0-9_]*(\.0*)?\s*$"
+#: The strings pydantic reads as an integer, such as `cores: "4"`, and those
+#: among them above zero.
+_INTEGER_STRING = r"^\s*[+-]?[0-9]+(_[0-9]+)*(\.0+)?\s*$"
+_POSITIVE_INTEGER_STRING = r"^\s*\+?(?=[0-9_]*[1-9])[0-9]+(_[0-9]+)*(\.0+)?\s*$"
 
 
 def _ref(name: str) -> Dict[str, Any]:
@@ -74,10 +76,9 @@ def _subschemas(node: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
 
 def _tidy(node: Dict[str, Any]) -> None:
     """Close every model to unknown keys; write what editors read best."""
-    # An editor completes a key with its default, and `name: null` is not what
-    # an author means.
-    if "default" in node and node["default"] is None:
-        del node["default"]
+    # An editor completes a key with its default: `name: null`, or
+    # `type: git` in every repository.
+    node.pop("default", None)
     # `anyOf: [T, null]` hides the description of the field on hover: an
     # editor shows that of the option. A `$ref` option cannot join `type`, so
     # it takes the description.
@@ -89,26 +90,30 @@ def _tidy(node: Dict[str, Any]) -> None:
             node.update({**option, "type": [option["type"], "null"]})
         elif "$ref" in option and "description" in node:
             option["description"] = node["description"]
-    # The loader reads `cores: "4"` as 4. `pattern` applies to strings only.
+    # The loader reads `cores: "4"` as 4. `pattern` applies to strings only,
+    # as `exclusiveMinimum` to numbers. An editor completes a key with the
+    # zero of its first type, so `string` comes first.
     types = node.get("type")
     types = [types] if isinstance(types, str) else types or []
     if "integer" in types:
-        node["type"] = ["integer", "string", *(t for t in types if t == "null")]
-        node["pattern"] = _INTEGER_STRING
-        node["patternErrorMessage"] = "Expected a whole number."
+        positive = node.get("exclusiveMinimum") == 0
+        node["type"] = ["string", "integer", *(t for t in types if t == "null")]
+        node["pattern"] = _POSITIVE_INTEGER_STRING if positive else _INTEGER_STRING
+        node["patternErrorMessage"] = (
+            "Expected a whole number above 0."
+            if positive
+            else "Expected a whole number."
+        )
     if "properties" in node:
         node["additionalProperties"] = False
         node["patternProperties"] = _OWN_KEYS
     if node.get("deprecated"):
         node.setdefault("deprecationMessage", node.get("description", "Deprecated."))
-    retired = node.pop("deprecatedEnum", None)
-    if retired:
-        current = [value for value in node.pop("enum") if value not in retired]
-        node.pop("type", None)
-        node["anyOf"] = [{"enum": current}] + [
-            _deprecated({"const": value}, f"'{value}' is deprecated.")
-            for value in retired
-        ]
+    # A deprecated value stays in `enum`, so the field keeps its description
+    # on hover; the condition adds the warning.
+    for value in node.pop("deprecatedEnum", []):
+        node["if"] = {"const": value}
+        node["then"] = {"deprecationMessage": f"'{value}' is deprecated."}
     for sub in _subschemas(node):
         _tidy(sub)
 
@@ -163,8 +168,7 @@ def plan_json_schema() -> Dict[str, Any]:
     )
 
     # `inputs: [a, b]`. The model holds a list of `{entries: [a, b]}`, which a
-    # plan may still write, but not mixed with ids: a list that is not all
-    # strings is all collections.
+    # plan may still write, but not mixed with ids.
     collection = defs["InputCollection"]["properties"]
     collection["entries"] = _deprecated(
         collection["entries"], "`entries` is deprecated; write `inputs: [a, b]`."
@@ -174,8 +178,8 @@ def plan_json_schema() -> Dict[str, Any]:
         {
             "type": ["array", "null"],
             "items": {"anyOf": [_STRING, _ref("InputCollection")]},
-            "if": {"items": _STRING},
-            "else": {"items": _ref("InputCollection")},
+            "if": {"contains": _STRING},
+            "then": {"items": _STRING},
         },
     )
 
@@ -217,7 +221,7 @@ def plan_json_schema() -> Dict[str, Any]:
                 {
                     "description": values["description"],
                     "type": ["array", "null"],
-                    "items": {"type": ["string", "number", "boolean"]},
+                    "items": {"type": ["string", "number", "boolean", "null"]},
                 },
                 "`values` is deprecated; write the parameters as a mapping.",
             ),

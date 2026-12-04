@@ -1,5 +1,6 @@
 """The JSON schema of a plan (`ob schema`) against what the loader accepts."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -123,7 +124,7 @@ def test_the_plans_in_the_repo_include_valid_and_invalid_ones(errors):
         (
             "inputs: [counts]",
             "inputs: [counts, {entries: [counts]}]",
-            "stages/1/inputs/0",
+            "stages/1/inputs/1",
             "",
         ),
         (
@@ -135,6 +136,18 @@ def test_the_plans_in_the_repo_include_valid_and_invalid_ones(errors):
         (
             "  - id: all\n",
             "  - id: all\n    resources: {cores: 0}\n",
+            "stages/1/resources",
+            "",
+        ),
+        (
+            "  - id: all\n",
+            "  - id: all\n    resources: {cores: '0'}\n",
+            "stages/1/resources",
+            "",
+        ),
+        (
+            "  - id: all\n",
+            "  - id: all\n    resources: {cores: '4_'}\n",
             "stages/1/resources",
             "",
         ),
@@ -168,10 +181,11 @@ def test_bad_plan_fails(old, new, where, what, errors, tmp_path):
         ),
         ("inputs: [counts]", "inputs: [{entries: [counts]}]"),
         ("{k: [1, 2], anything: x}", "{values: [--k, 1]}"),
+        ("{k: [1, 2], anything: x}", "{values: [--k, ~]}"),
         ('version: "1.0"', "version: 1.0"),
         ("commit: abc}}", "commit: 1234567}}"),
         # pydantic reads these strings as integers.
-        ("  - id: all\n", "  - id: all\n    resources: {cores: '4', gpu: 1}\n"),
+        ("  - id: all\n", "  - id: all\n    resources: {cores: '4', gpu: '1_0'}\n"),
         ("id: t\n", "id: t\nstorage: https://s3.example.org\nstorage_api: S3\n"),
         ("id: t\n", "id: t\nstorage: {endpoint: https://s3.example.org}\n"),
         # Optional fields may be empty.
@@ -324,10 +338,9 @@ def test_fields_no_longer_to_write_are_deprecated(schema):
     """Editors warn about them and leave them out of completion."""
     defs = schema["definitions"]
     parameter = defs["Parameter"]["properties"]
-    entries, values, minio = (
+    entries, values = (
         defs["InputCollection"]["properties"]["entries"],
         parameter["values"],
-        defs["StorageAPIEnum"]["anyOf"][1],
     )
     top = schema["properties"]
     for field in (
@@ -337,12 +350,14 @@ def test_fields_no_longer_to_write_are_deprecated(schema):
         top["benchmark_yaml_spec"],
         entries,
         values,
-        minio,
     ):
         assert field["deprecated"] is True
         assert field["deprecationMessage"]
-    assert minio["const"] == "MINIO"
-    assert defs["StorageAPIEnum"]["anyOf"][0] == {"enum": ["S3"]}
+    # A deprecated value stays a value, with a warning.
+    api = defs["StorageAPIEnum"]
+    assert api["enum"] == ["S3", "MINIO"]
+    assert api["if"] == {"const": "MINIO"}
+    assert api["then"]["deprecationMessage"]
     # What the model holds or generates, not what a plan writes.
     assert "params" not in parameter
     assert parameter["id"]["doNotSuggest"] is True
@@ -350,8 +365,8 @@ def test_fields_no_longer_to_write_are_deprecated(schema):
 
 @pytest.mark.short
 def test_optional_field_keeps_its_description_beside_its_type(schema):
-    """`anyOf: [T, null]` hides the description on hover; a null default
-    completes as `name: null`."""
+    """`anyOf: [T, null]` hides the description on hover; a default completes
+    with the key, as `name: null`."""
     assert schema["properties"]["name"] == {
         "title": "Name",
         "description": "Human-readable name",
@@ -366,6 +381,7 @@ def test_optional_field_keeps_its_description_beside_its_type(schema):
     # A `$ref` cannot join `type`, so the option carries the description.
     resources = stage["resources"]
     assert resources["anyOf"][0]["description"] == resources["description"]
+    assert '"default"' not in json.dumps(schema)
 
 
 @pytest.mark.short
