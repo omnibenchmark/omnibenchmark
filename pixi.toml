@@ -70,6 +70,7 @@ s3fs = ">=2023.12.0"
 # Test dependencies
 testcontainers = ">=4.5.1"
 pytest-xdist = "*"
+jsonschema = "*"
 
 # Development and testing
 build = "*"

@@ -350,6 +350,15 @@ Name it in the first line of the plan. The path is relative to the plan:
 id: my_benchmark
 ```
 
+The schema of the development version is published with these docs, so a plan
+can name it without a file of its own:
+
+```yaml
+# yaml-language-server: $schema=https://docs.omnibenchmark.org/latest/schema/plan.schema.json
+```
+
+It follows the `main` branch and may know fields that your `ob` does not.
+
 This line is read by [yaml-language-server](https://github.com/redhat-developer/yaml-language-server),
 which is behind the YAML extension of VS Code and the YAML support of Neovim,
 Helix, Emacs and Sublime Text. JetBrains IDEs take the file under
