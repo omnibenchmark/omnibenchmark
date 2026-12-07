@@ -41,11 +41,11 @@ from omnibenchmark.core._paths import (
 from omnibenchmark.model.benchmark import APIVersion
 from omnibenchmark.core._lineage import iter_ancestors, join_hash
 from omnibenchmark.model.benchmark import SoftwareBackendEnum
-from omnibenchmark.model.failure import node_dir as _failure_dir
 from omnibenchmark.model.resolved import (
     ResolvedEnvironment,
     ResolvedModule,
     ResolvedNode,
+    node_directory,
 )
 
 # Snakemake flag that activates each backend's environment directive.
@@ -688,7 +688,7 @@ class SnakemakeGenerator:
         if not node.is_gather or not node.outputs:
             return None
         # Every gather owns a directory; a bare `lineage.json` would be shared.
-        node_dir = node.node_dir or os.path.dirname(next(iter(node.outputs.values())))
+        node_dir = node_directory(node)
         if not node_dir:
             raise ValueError(f"gather {node.id} has no node directory for its manifest")
         return f"{node_dir}/lineage.json"
@@ -789,7 +789,7 @@ class SnakemakeGenerator:
         # seen: it counts as succeeded.
         manifest_record["_failure"] = {
             m["node_id"]: os.path.join(
-                _failure_dir(self._nodes_by_id[m["node_id"]]), "failure.json"
+                node_directory(self._nodes_by_id[m["node_id"]]), "failure.json"
             )
             for m in manifest_record["members"]
             if m["node_id"] in self._nodes_by_id
@@ -877,7 +877,7 @@ class SnakemakeGenerator:
             return ""
         producers = (self._producer_by_path.get(node.inputs[k]) for k in input_keys)
         upstream = sorted(
-            {_failure_dir(self._nodes_by_id[p[0]]) for p in producers if p}
+            {node_directory(self._nodes_by_id[p[0]]) for p in producers if p}
         )
         # A foreach output is a pattern, its values known only once the module
         # has run (design 013); the checkpoint, not the wrapper, checks it.
@@ -891,13 +891,13 @@ class SnakemakeGenerator:
         # which a shell block names as `{wildcards.x}`. A producer dir with a
         # wildcard the node lacks is every value of a foreach the node closes
         # (`over:`); it is not checked, so the node runs whatever failed there.
-        own = set(re.findall(r"\{(\w+)\}", _failure_dir(node)))
+        own = set(re.findall(r"\{(\w+)\}", node_directory(node)))
         upstream = [d for d in upstream if set(re.findall(r"\{(\w+)\}", d)) <= own]
 
         def shell(path: str) -> str:
             return re.sub(r"\{(\w+)\}", r"{wildcards.\1}", path)
 
-        node_dir = shell(_failure_dir(node))
+        node_dir = shell(node_directory(node))
         up = shell(" ".join(upstream))
         prefix = f'OB_NODE={node_dir} OB_UPSTREAM="{up}" OB_OUTPUTS="{outputs}"'
         if manifest:

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from omnibenchmark.model.failure import Failure
+from omnibenchmark.core import failures
 from tests.cli.cli_setup import OmniCLISetup
 
 NODE_PY = """\
@@ -119,7 +119,7 @@ def failures_by_mode(out: Path) -> dict:
         stage = "post" if f.parent.name.startswith("post.") else "methods"
         method = f.parent.parent if stage == "post" else f.parent
         mode = json.loads((method / "parameters.json").read_text())["mode"]
-        found[stage, mode] = Failure.load(f.parent).kind.value
+        found[stage, mode] = failures.load(f.parent).kind.value
     return found
 
 

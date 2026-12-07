@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from omnibenchmark.model import failure as failures
+from omnibenchmark.core import failures
 from omnibenchmark.model.failure import Failure, FailureKind
 
 WRAPPER = Path(failures.__file__).parents[1] / "backend" / "ob_node.sh"
@@ -26,7 +26,7 @@ def run_node(tmp_path, cmd, upstream="", **env):
     rc = subprocess.run(
         ["bash", "-c", script], cwd=tmp_path, env={"PATH": "/usr/bin:/bin", **env}
     ).returncode
-    return rc, Failure.load(Path("n"), tmp_path)
+    return rc, failures.load(Path("n"), tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -93,9 +93,11 @@ def test_failure_round_trip_and_signal(tmp_path):
     f = Failure(FailureKind.CRASHED, "killed", exit_code=137, upstream=("a",))
     (tmp_path / "d").mkdir()
     (tmp_path / "d" / "failure.json").write_text(json.dumps(f.to_dict()))
-    loaded = Failure.load(Path("d"), tmp_path)
+    loaded = failures.load(Path("d"), tmp_path)
     assert loaded == f and loaded.node_dir == "d" and loaded.signal == 9
-    assert Failure.load(Path("none"), tmp_path) is None
+    assert failures.load(Path("none"), tmp_path) is None
+    newer = {**f.to_dict(), "added_later": 1}
+    assert Failure.from_dict(newer) == f
 
 
 @pytest.mark.parametrize(

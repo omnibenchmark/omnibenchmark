@@ -49,7 +49,7 @@ from omnibenchmark.logging import logger
 from omnibenchmark.core import populate_git_cache
 from omnibenchmark.model import SoftwareBackendEnum
 from omnibenchmark.model.benchmark import APIVersion
-from omnibenchmark.model import failure as failures
+from omnibenchmark.core import failures
 from omnibenchmark.model.failure import FailureKind
 from omnibenchmark.model.validation import BenchmarkParseError, ValidationError
 
@@ -733,6 +733,7 @@ def _run_snakemake(
             pass
 
     original_dir = os.getcwd()
+    out_dir = out_dir.resolve()  # still valid after the chdir
     os.chdir(out_dir)
 
     # No Rich console when telemetry is competing for stdout.
@@ -1116,7 +1117,7 @@ def _run_snakemake(
                 summary_console.print()
                 summary_console.print(f"[dim]See full log: {log_file}[/dim]")
 
-        failed = failures.collect(Path("."), resolved_nodes or [])
+        failed = failures.collect(out_dir, resolved_nodes or [])
         if failed:
             click.echo(failures.summary(failed, len(resolved_nodes or [])), err=True)
             click.echo("Retry them with: ob run ... --retry-failed", err=True)
