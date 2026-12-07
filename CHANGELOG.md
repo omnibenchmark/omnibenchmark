@@ -3,6 +3,13 @@
 This document records all notable changes to `omnibenchmark`.
 This project adheres to [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [0.8.2](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.1...v0.8.2) (2026-12-07)
+
+
+### Bug fixes
+
+* **gather:** allow gather perf files in 0.8.0 gathers to be collected ([#429](https://github.com/omnibenchmark/omnibenchmark/issues/429)) ([7fc4587](https://github.com/omnibenchmark/omnibenchmark/commit/7fc4587c270fd732f1e49037ad9c70e631b01091))
+
 ## [0.8.1](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.0...v0.8.1) (2026-12-03)
 
 ### Features
