@@ -9,6 +9,10 @@ from typing import Iterable, List, Optional, Union
 from omnibenchmark.model.failure import FAILURE_FILE, Failure, FailureKind
 from omnibenchmark.model.resolved import node_directory
 
+# `ob run`'s exit status when Snakemake finished and nodes have a failure
+# record. Not 1, which is Snakemake failing; 3 is the hooks veto (#413).
+EXIT_NODE_FAILURES = 4
+
 
 def load(node_dir: Union[str, Path], out_dir: Path = Path(".")) -> Optional[Failure]:
     """The node's failure, or None if it has no record."""

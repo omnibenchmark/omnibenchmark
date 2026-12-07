@@ -126,7 +126,7 @@ def failures_by_mode(out: Path) -> dict:
 @pytest.mark.e2e
 def test_failures_are_recorded_and_the_gather_still_runs(plan):
     result = ob_run(plan, "-k", "--timeout", "3s", "--cores", "4")
-    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.returncode == 4, result.stdout + result.stderr
     out = plan.parent / "out"
 
     kinds = failures_by_mode(out)
@@ -166,7 +166,7 @@ def test_rerun_keeps_failures_and_retry_reruns_only_those(plan):
 
     # Another timeout and no -k change no rule: nothing reruns.
     again = ob_run(plan, "-k", "--timeout", "1h", "--cores", "4")
-    assert again.returncode == 1 and summary.stat().st_mtime_ns == before
+    assert again.returncode == 4 and summary.stat().st_mtime_ns == before
 
     ob_run(plan, "-k", "--timeout", "3s", "--retry-failed", "crashed")
     crash = [

@@ -1138,7 +1138,7 @@ def _run_snakemake(
             click.echo(failures.summary(failed, len(resolved_nodes or [])), err=True)
             click.echo("Retry them with: ob run ... --retry-failed", err=True)
         if result.returncode == 0 and failed:
-            sys.exit(1)
+            sys.exit(failures.EXIT_NODE_FAILURES)
         if result.returncode == 0:
             if not debug and not use_telemetry_stdout:
                 assert summary_console is not None

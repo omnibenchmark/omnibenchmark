@@ -76,7 +76,7 @@ that file.
 
 ### 3.1 The `Failure` model
 
-`omnibenchmark/model/failure.py`. Plain data, immutable:
+`omnibenchmark/model/failure.py`. Plain data, immutable, no file access:
 
 ```python
 class FailureKind(str, Enum):
@@ -99,13 +99,13 @@ class Failure:
     node_dir: str = ""               # filled by the loader, not stored
 
     signal          # property: exit_code 137 -> 9
-    load(node_dir, out_dir) -> Optional[Failure]
+    from_dict(record, node_dir) -> Failure   # drops fields it does not know
     to_dict() -> dict
 ```
 
-The same module holds `collect` (every record of a plan), `clear` (for
-`--retry-failed`), `summary` and `parse_duration`. `failure.json` is
-`to_dict()`:
+`omnibenchmark/core/failures.py` reads the tree: `load` (one node's record),
+`collect` (every record of a plan), `clear` (for `--retry-failed`), `summary`
+and `parse_duration`. `failure.json` is `to_dict()`:
 
 ```json
 {"kind": "timed_out", "reason": "timed out after 7200 s", "exit_code": 124,
@@ -130,7 +130,9 @@ The wrapper decides, in this order:
 
 Start patterns, a fixed list in the wrapper: `ModuleNotFoundError`,
 `ImportError`, `can't open file` (Python), `there is no package called`,
-`cannot open file` (R), `error while loading shared libraries`.
+`cannot open file` (R), `error while loading shared libraries`. They are
+best-effort: a module that logs one of them as a warning and later crashes
+for another reason is classified `failed_to_start`.
 
 The reason carries one line of the module's stderr (the matching line, or the
 last non-empty one; R's closing `Execution halted` is skipped), at most 300
@@ -174,7 +176,9 @@ result.
   inside the module's environment, which may have no Python.
 - **The timeout is bash, not coreutils `timeout`**, which macOS lacks. It keeps
   `timeout -k 30`'s contract: the entrypoint runs in its own process group, so
-  its children die with it; TERM, then KILL 30 s later; exit 124.
+  its children die with it; TERM, then KILL 30 s later; exit 124. It runs in
+  the rule's shell, which traps INT, TERM and HUP and passes them to that
+  group: an interrupted node exits 130 and records no failure.
 - **stderr is teed** to a temporary file in a synchronous pipeline, so the
   reason line is complete when the wrapper reads it; stdout and stderr still
   stream to the rule log.
@@ -261,8 +265,8 @@ node of the plan and prints one line per failure, grouped by kind:
 Retry them with: ob run ... --retry-failed
 ```
 
-`ob run` exits 1 when any node of the plan has a failure record, with or
-without `-k`. A job Snakemake reports as failed without a record (the wrapper
+`ob run` exits 4 when Snakemake finished and a node of the plan has a failure
+record. Without `-k` Snakemake fails, and `ob run` exits with its status. A job Snakemake reports as failed without a record (the wrapper
 never ran) is reported by Snakemake's own summary, as today.
 
 ## 4. Alternatives Considered
@@ -304,21 +308,29 @@ never ran) is reported by Snakemake's own summary, as today.
 
 Done in one change:
 
-1. `model/failure.py`: `FailureKind`, `Failure`, `collect`, `clear`,
-   `summary`, `parse_duration`.
+1. `model/failure.py`: `FailureKind`, `Failure`. `core/failures.py`: `load`,
+   `collect`, `clear`, `summary`, `parse_duration`.
 2. `backend/ob_node.sh`: the wrapper; `backend/snakemake.py` copies it, sources
    it and prefixes every api ≥ 0.8.0 module command with `ob_run`; the
    manifest rule waits for members and writes `failed`.
 3. `cli/run.py`: `--timeout`, `--retry-failed`, the environment, the summary
    and exit status, `timeout_s` in the run manifest, `runtime` for executors.
+4. `core/execution_path.py`: an output next to a `failure.json` does not
+   exist for `ob describe status`. `cli/collect.py`: a `failure` column in
+   `performances.tsv`, so the two hours of a timed-out job are not read as a
+   method's run time.
 
 Follow-ups, not in this change:
 
 - Per-stage timeouts in host files (015).
-- `ob collect`: a `failure` column in `performances.tsv`, so the two hours of
-  a timed-out job are not read as a method's run time.
+- Record every outcome, not only failures: a per-node status file written on
+  success too (`{"status": "ok", "exit_code": 0, "elapsed_s": …}`). Today
+  success is the absence of `failure.json`, so a lost record turns an empty
+  placeholder into a success.
 - Telemetry (006) marks the rule span failed from the record; `ob status`
   lists failures without running.
+- `_run_snakemake` and the wrapper's environment move from `cli/run.py` to a
+  runner in `backend/`.
 
 ### Testing Strategy
 
@@ -331,7 +343,7 @@ Follow-ups, not in this change:
   past a 3 s timeout, no output, failed import), a child stage under each and
   a gather over all five. With `-k`: the four kinds are recorded, the four
   children are `upstream`, the gather runs on one member and reads four
-  `failed`, `ob run` exits 1. Without `-k`: the run stops and the record is
+  `failed`, `ob run` exits 4. Without `-k`: the run stops and the record is
   there. Rerunning with another timeout runs nothing; `--retry-failed
   crashed` reruns that node and the gather above it.
 - Acceptance: `clustering_example` at seed 20 with `-k --timeout 2h`: 62 of
