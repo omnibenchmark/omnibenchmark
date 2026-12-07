@@ -255,3 +255,13 @@ def test_build_record_below_a_path_gather_grouped_by_a_list(tmp_path):
     # The key keeps the rows below two jobs of one group node apart.
     assert record["lineage"] == "data/D1/compare/C[methods=M1.aaaaaaaa]/report/R1"
     assert json.loads(record["params"]) == {"methods": {"k": 2}}
+
+
+@pytest.mark.short
+def test_build_record_marks_a_failed_node(tmp_path):
+    node = tmp_path / "data" / "D1" / ".default" / "methods" / "M1" / ".default"
+    assert _build_record(tmp_path, _write_perf(node))["failure"] == ""
+    (node / "failure.json").write_text(
+        json.dumps({"kind": "timed_out", "reason": "timed out after 7200 s"})
+    )
+    assert _build_record(tmp_path, node / "performance.txt")["failure"] == "timed_out"

@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 import click
 
+from omnibenchmark.core import failures
 from omnibenchmark.core._lineage import parse_node_segment
 from omnibenchmark.model.params import Params
 from omnibenchmark.constants import INTERNAL_OUT_DIRS
@@ -242,6 +243,10 @@ def _build_record(out_dir: Path, perf_file: Path) -> Optional[Dict[str, Any]]:
     row["params"] = json.dumps(params) if params else ""
     row["lineage"] = "/".join(steps)
     row["path"] = str(perf_file.relative_to(out_dir))
+    # The kind when the node failed (design 014), so the two hours of a
+    # timed-out job are not read as a method's run time.
+    failure = failures.load(node_dir, out_dir)
+    row["failure"] = failure.kind.value if failure else ""
     return row
 
 
@@ -256,6 +261,7 @@ def _write_tsv(output_file: Path, rows: List[Dict[str, Any]]) -> None:
         "params",
         "lineage",
         "path",
+        "failure",
     ]
     metric_cols = [c for c in rows[0].keys() if c not in meta_cols]
     fieldnames = metric_cols + meta_cols
