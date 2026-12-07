@@ -616,6 +616,20 @@ def _with_mem_budget(snakemake_args: list) -> list:
     return args + ["--resources", budget]
 
 
+def _without_code_trigger(snakemake_args: list) -> list:
+    """Snakemake's default rerun triggers minus ``code`` (api >= 0.8.0).
+
+    The rule text is ob's: the node wrapper and how a module is called. A new
+    ob changing it is not a reason to recompute a tree. A module change still
+    reruns its nodes through ``params`` (``module_dir`` holds the commit). The
+    user's own ``--rerun-triggers`` wins.
+    """
+    args = list(snakemake_args)
+    if any(a.split("=")[0] == "--rerun-triggers" for a in args):
+        return args
+    return args + ["--rerun-triggers", "mtime", "params", "input", "software-env"]
+
+
 _SETUP_STEPS = [
     (re.compile(r"Building DAG of jobs"), "building DAG"),
     (re.compile(r"Creating conda environment (\S+?)\.*$"), "building conda env {}"),
@@ -699,6 +713,8 @@ def _run_snakemake(
         SoftwareBackendEnum.docker,
     ):
         extra = with_container_binds(extra, plan_dir, out_dir)
+    if benchmark and benchmark.model.api_version >= APIVersion.V0_8_0:
+        extra = _without_code_trigger(extra)
     cmd.extend(extra)
     # On a cluster the scheduler's walltime must outlast ours, or the job is
     # killed before the wrapper records the timeout (design 014 §3.4).

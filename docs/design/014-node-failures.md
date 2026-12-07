@@ -179,7 +179,15 @@ result.
   reason line is complete when the wrapper reads it; stdout and stderr still
   stream to the rule log.
 
-Upgrading reruns existing api 0.8.0 trees once: every rule's text changes.
+Every api 0.8.0 rule's text changes, which Snakemake's `code` trigger would
+answer by rerunning existing trees. So for api ≥ 0.8.0 `ob run` passes
+`--rerun-triggers mtime params input software-env`: a change in the text ob
+generates reruns nothing. A module change still reruns its nodes through
+`params` (`module_dir` holds the commit). The user's own `--rerun-triggers`
+wins.
+
+Gathers do rerun once after the upgrade: the manifest rule now takes its
+members' outputs as inputs (§3.5), which the `input` trigger sees.
 
 ### 3.4 Timeouts
 
