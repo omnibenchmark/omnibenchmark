@@ -1,7 +1,9 @@
 """Design 014: the node wrapper (ob_node.sh) and the Failure model."""
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -74,6 +76,44 @@ def test_wrapper_times_out_past_a_descendant_holding_stderr(tmp_path):
     finally:
         pid = (tmp_path / "stray").read_text().strip()
         subprocess.run(["kill", pid])
+
+
+@pytest.mark.parametrize("to_group", [True, False], ids=["ctrl-c", "term"])
+def test_interrupt_stops_a_module_under_timeout(tmp_path, to_group):
+    """Ctrl-C signals the rule's process group, Snakemake's terminate() only
+    its shell. Either way the module dies and no failure is recorded."""
+    (tmp_path / "n").mkdir()
+    script = (
+        f"set -euo pipefail; source {WRAPPER}; OB_NODE=n OB_OUTPUTS={tmp_path}/n/o "
+        "ob_run sh -c 'echo $$ > pid; exec sleep 60'"
+    )
+    proc = subprocess.Popen(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={"PATH": "/usr/bin:/bin", "OB_TIMEOUT": "100", "OB_CONTINUE_ON_ERROR": "1"},
+        start_new_session=True,
+    )
+    pid_file = tmp_path / "pid"
+    for _ in range(50):
+        if pid_file.exists() and pid_file.read_text().strip():
+            break
+        time.sleep(0.1)
+    module = int(pid_file.read_text())
+    if to_group:
+        os.killpg(proc.pid, signal.SIGINT)
+    else:
+        proc.terminate()
+    assert proc.wait(timeout=10) != 0
+    for _ in range(50):
+        try:
+            os.kill(module, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(module, signal.SIGKILL)
+        pytest.fail("the module outlived the interrupt")
+    assert failures.load("n", tmp_path) is None
 
 
 def test_wrapper_skips_a_node_below_a_failure(tmp_path):
