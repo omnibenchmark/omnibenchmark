@@ -119,6 +119,11 @@ class _Collector:
         self.first: Dict[Span, str] = {}
         for path, (_, span) in source_map.scalars.items():
             self.first.setdefault(span, path)
+        # The keys of each mapping, as written, with their paths.
+        self.children: Dict[str, List[Tuple[str, str]]] = {}
+        for path, key in source_map.keys.items():
+            parent = path[: -len(key) - 1] if len(path) > len(key) else ""
+            self.children.setdefault(parent, []).append((path, key))
 
     def _alone(self, text: str, span: Span) -> Span:
         """The part of ``span`` that is ``text``: no quotes, anchor or tag."""
@@ -132,6 +137,14 @@ class _Collector:
             if start > span.column and line[start - 1 : span.end_column - 1] == text:
                 return Span(span.line, start, span.line, span.end_column)
         return span
+
+    def _written(self, path: str, names: Tuple[str, ...]) -> Optional[str]:
+        """The first of the fields ``names`` set under ``path``, as written."""
+        for name in names:
+            text, _ = self.source_map.scalars.get(f"{path}.{name}", (None, None))
+            if text:
+                return text
+        return None
 
     def _add(
         self,
@@ -163,7 +176,11 @@ class _Collector:
         }
         if rule.declares:
             entry["container"] = stage
-            entry["detail"] = _detail(beside, rule.detail)
+            entry["detail"] = (
+                self._written(path, rule.detail)
+                if key
+                else _detail(beside, rule.detail)
+            )
             self.symbols.append(entry)
         else:
             self.references.append(entry)
@@ -192,14 +209,18 @@ class _Collector:
         part, rest = parts[0], parts[1:]
         if part == _KEYS:
             if isinstance(value, dict):
-                for name, fields in value.items():
-                    self._add(rule, name, f"{path}.{name}", fields, stage, key=True)
+                # By the keys as the plan writes them: YAML reads `yes` as
+                # True and `1` and `1.0` as one key.
+                for at, name in self.children.get(path, ()):
+                    self._add(rule, name, at, None, stage, key=True)
         elif part == _EACH:
             if isinstance(value, list):
                 for index, item in enumerate(value):
                     inside = stage
                     if path == "stages" and isinstance(item, dict):
-                        inside = _text(item.get("id"))
+                        at = f"{path}[{index}].id"
+                        written, _ = self.source_map.scalars.get(at, (None, None))
+                        inside = written if _text(item.get("id")) else None
                     # A stage is not inside itself.
                     of = None if rest == ["id"] and path == "stages" else inside
                     self.follow(rule, rest, item, f"{path}[{index}]", item, of)

@@ -226,3 +226,26 @@ def test_lists_the_ids_of_metric_collectors():
         ("environment", "host", 3),
         ("output", "counts", 4),
     ]
+
+
+@pytest.mark.short
+def test_a_key_that_yaml_reads_as_a_value_is_still_the_id_the_plan_writes():
+    found = plan_symbols(
+        "software_environments:\n"
+        "  1: {conda: one.yml}\n"
+        "  yes: {conda: yes.yml}\n"
+        "  0x10: {conda: hex.yml}\n"
+        "stages:\n"
+        "  - id: 0x10\n"
+        "    modules:\n"
+        "      - {id: m, requires: {on: a, 0x1: b}}\n"
+    )
+    environments = [s for s in found["symbols"] if s["kind"] == "environment"]
+    assert [(s["id"], s["detail"]) for s in environments] == [
+        ("1", "one.yml"),
+        ("yes", "yes.yml"),
+        ("0x10", "hex.yml"),
+    ]
+    module = next(s for s in found["symbols"] if s["kind"] == "module")
+    assert module["container"] == "0x10"
+    assert [r["id"] for r in found["references"]] == ["on", "0x1"]
