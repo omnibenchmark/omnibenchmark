@@ -171,3 +171,55 @@ def test_a_plan_that_is_half_written_is_no_error(text):
 def test_text_that_is_not_yaml_is_an_error():
     with pytest.raises(yaml.YAMLError):
         plan_symbols("stages: [")
+
+
+def _ids(entries):
+    return [(entry["kind"], entry["id"], entry["range"]["line"]) for entry in entries]
+
+
+def test_an_id_is_the_text_of_the_plan_not_what_yaml_makes_of_it():
+    found = plan_symbols(
+        "stages:\n"
+        "  - id: 0x10\n"
+        "    inputs: [yes, 010]\n"
+        "    outputs:\n"
+        "      - {id: no, path: p}\n"
+    )
+    assert _ids(found["symbols"]) == [("stage", "0x10", 2), ("output", "no", 5)]
+    assert _ids(found["references"]) == [("output", "yes", 3), ("output", "010", 3)]
+
+
+def test_an_anchor_or_a_tag_is_not_part_of_the_range_and_an_alias_is_left_out():
+    text = (
+        "stages:\n"
+        "  - id: !!str s\n"
+        "    modules:\n"
+        "      - {id: m, software_environment: &e host}\n"
+        "      - {id: n, software_environment: *e}\n"
+    )
+    found = plan_symbols(text)
+    lines = text.splitlines()
+    for entry in found["symbols"] + found["references"]:
+        at = entry["range"]
+        assert (
+            lines[at["line"] - 1][at["column"] - 1 : at["end_column"] - 1]
+            == (entry["id"])
+        )
+    # The alias on line 5 is the scalar of line 4: it has no place of its own.
+    assert _ids(found["references"]) == [("environment", "host", 4)]
+
+
+def test_lists_the_ids_of_metric_collectors():
+    found = plan_symbols(
+        "metric_collectors:\n"
+        "  - id: mc\n"
+        "    software_environment: host\n"
+        "    inputs: [counts]\n"
+        "    outputs:\n"
+        "      - {id: report, path: report.html}\n"
+    )
+    assert _ids(found["symbols"]) == [("output", "report", 6)]
+    assert _ids(found["references"]) == [
+        ("environment", "host", 3),
+        ("output", "counts", 4),
+    ]

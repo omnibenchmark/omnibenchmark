@@ -256,6 +256,12 @@ def test_describe_plan_symbols_reads_an_unsaved_plan_from_stdin():
     assert broken.exit_code == 1
     assert "/nowhere/plan.yaml" in broken.output
 
+    # Bytes that are no UTF-8, and a plan that contains itself.
+    for text in (b"stages: \xff\n", b"stages: &a\n  - *a\n"):
+        unreadable = runner.invoke(describe, args, input=text)
+        assert unreadable.exit_code == 1
+        assert "Failed to read /nowhere/plan.yaml" in unreadable.output
+
 
 @pytest.mark.short
 def test_describe_plan_usage_errors(tmp_path):

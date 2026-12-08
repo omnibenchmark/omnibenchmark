@@ -127,7 +127,7 @@ def describe_plan(benchmark, as_json, symbols, stdin_filename):
         try:
             content = Path(benchmark).read_bytes() if content is None else content
             found = plan_symbols(content.decode("utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        except (OSError, UnicodeDecodeError, RecursionError, yaml.YAMLError) as e:
             raise click.ClickException(f"Failed to read {benchmark}: {e}")
         lines = (
             [json.dumps(found, indent=2)] if as_json else symbol_lines(found, benchmark)

@@ -79,6 +79,10 @@ RULES: Tuple[Rule, ...] = (
     Rule("label", "stages/*/modules/*/requires/{key}"),
     Rule("output", "stages/*/outputs/*/id", declares=True, detail=("path",)),
     Rule("capture", "stages/*/outputs/*/foreach", declares=True),
+    # Plans before api_version 0.8.0.
+    Rule("environment", "metric_collectors/*/software_environment"),
+    Rule("output", "metric_collectors/*/inputs"),
+    Rule("output", "metric_collectors/*/outputs/*/id", declares=True, detail=("path",)),
 )
 
 _EACH = "*"
@@ -104,21 +108,30 @@ def _detail(fields: Any, names: Tuple[str, ...]) -> Optional[str]:
 
 
 class _Collector:
-    def __init__(self, source_map: SourceMap) -> None:
+    def __init__(self, text: str, source_map: SourceMap) -> None:
+        self.lines = text.splitlines()
         self.source_map = source_map
         self.symbols: List[Dict[str, Any]] = []
         self.references: List[Dict[str, Any]] = []
+        # The first path, in the order of the text, of each scalar. An alias
+        # is the scalar of its anchor at a second path: it has no place of
+        # its own here, and is left out.
+        self.first: Dict[Span, str] = {}
+        for path, (_, span) in source_map.scalars.items():
+            self.first.setdefault(span, path)
 
-    def _span(self, path: str, key: bool) -> Optional[Span]:
-        """Where the scalar at ``path`` is, or its key, without quotes."""
-        if key:
-            text = self.source_map.keys.get(path)
-            span = self.source_map.key_spans.get(path)
-        else:
-            text, span = self.source_map.scalars.get(path, (None, None))
-        if text is None or span is None:
-            return None
-        return span.around(text) or span
+    def _alone(self, text: str, span: Span) -> Span:
+        """The part of ``span`` that is ``text``: no quotes, anchor or tag."""
+        exact = span.around(text)
+        if exact is not None:
+            return exact
+        # `&anchor id` and `!!str id`: the id is what the scalar ends with.
+        if span.end_column is not None and span.end_line in (None, span.line):
+            start = span.end_column - len(text)
+            line = self.lines[span.line - 1] if span.line <= len(self.lines) else ""
+            if start > span.column and line[start - 1 : span.end_column - 1] == text:
+                return Span(span.line, start, span.line, span.end_column)
+        return span
 
     def _add(
         self,
@@ -130,14 +143,23 @@ class _Collector:
         key: bool = False,
     ) -> None:
         """``name``, at ``path`` or the key there, is an id of ``rule``."""
-        span = self._span(path, key)
-        if not _text(name) or span is None:
+        if name is None or isinstance(name, (dict, list)):
+            return
+        if key:
+            text = self.source_map.keys.get(path)
+            span = self.source_map.key_spans.get(path)
+        else:
+            text, span = self.source_map.scalars.get(path, (None, None))
+            if span is not None and self.first.get(span) != path:
+                return
+        # The id is the text of the plan: `0x10`, not the 16 that YAML reads.
+        if not text or span is None:
             return
         entry = {
             "kind": rule.kind,
-            "id": _text(name),
+            "id": text,
             "path": path,
-            "range": span.to_dict(),
+            "range": self._alone(text, span).to_dict(),
         }
         if rule.declares:
             entry["container"] = stage
@@ -192,17 +214,21 @@ def plan_symbols(text: str) -> Dict[str, Any]:
     ``symbols`` are the declarations and ``references`` the uses, each in the
     order of the text, with ``kind`` (one of ``KINDS``), ``id``, ``path`` and
     ``range``. A range has ``line``, ``column``, ``end_line`` and
-    ``end_column``, counted as in the diagnostics of ``ob validate plan``,
-    and covers the id alone. A symbol also has ``container``, the stage of a
+    ``end_column``, counted as in the diagnostics of ``ob validate plan``:
+    from 1, columns in characters, the end exclusive. It covers the id
+    alone, except for an id with escapes or in a block scalar: there it is
+    the whole scalar, and its text differs from ``id``. A symbol also has ``container``, the stage of a
     module, output, label or capture, and ``detail``, a line that says what
     it is.
 
-    A use is listed whether or not the plan declares its id.
+    A use is listed whether or not the plan declares its id. A use written
+    as a YAML alias (``*name``) is not listed, nor is a capture inside the
+    template of a ``path``.
 
     Raises ``yaml.YAMLError`` if the text is not valid YAML.
     """
     data, source_map = load_yaml_with_source_map(text)
-    found = _Collector(source_map)
+    found = _Collector(text, source_map)
     for rule in RULES:
         found.follow(rule, rule.where.split("/"), data)
 
