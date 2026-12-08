@@ -766,7 +766,7 @@ class ModuleResolver:
                 with open(yaml_path, "r") as f:
                     config = yaml.safe_load(f)
 
-                if config and "entrypoints" in config:
+                if isinstance(config, dict) and "entrypoints" in config:
                     entrypoints = config["entrypoints"]
                     if isinstance(entrypoints, dict) and entrypoint_key in entrypoints:
                         entrypoint = entrypoints[entrypoint_key]
@@ -797,18 +797,23 @@ class ModuleResolver:
         # TODO(0.6): drop config.cfg support — deprecate this legacy 0.4-era
         # format in 0.6; modules must migrate to omnibenchmark.yaml.
         config_path = module_dir / "config.cfg"
+        # A module with both files: what is wrong with its omnibenchmark.yaml
+        # belongs to every message about its config.cfg.
+        also = f" Note: {no_entrypoints}" if no_entrypoints else ""
         if config_path.exists():
             if entrypoint_key != "default":
                 raise ValueError(
                     f"Entrypoint '{entrypoint_key}' not found in module '{module_id}'. "
                     "This module uses deprecated config.cfg which only supports the 'default' entrypoint. "
                     "Please migrate to omnibenchmark.yaml to use named entrypoints."
+                    f"{also}"
                 )
 
             warnings.warn(
                 f"Module '{module_id}' is using deprecated config.cfg. "
                 "Please migrate to omnibenchmark.yaml. "
-                "Support for config.cfg will be removed in a future version.",
+                "Support for config.cfg will be removed in a future version."
+                f"{also}",
                 FutureWarning,
                 stacklevel=3,
             )
@@ -824,6 +829,7 @@ class ModuleResolver:
                 raise ValueError(
                     f"Invalid config.cfg format in '{module_id}'. "
                     "Expected a [DEFAULT] section with a SCRIPT key."
+                    f"{also}"
                 )
 
         if no_entrypoints:

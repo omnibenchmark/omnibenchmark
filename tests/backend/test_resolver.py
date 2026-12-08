@@ -445,6 +445,9 @@ class TestReadEntrypoint:
             ("name: mod\nscript: run.py\n", "(found: `name`, `script`)"),
             ("", "is empty"),
             ("- run.py\n", "is not a mapping"),
+            ("- entrypoints\n- x\n", "is not a mapping"),
+            ("my entrypoints here\n", "is not a mapping"),
+            ("42\n", "is not a mapping"),
         ],
     )
     def test_config_without_entrypoints_says_what_is_wrong(
@@ -467,6 +470,24 @@ class TestReadEntrypoint:
         with pytest.warns(FutureWarning, match="deprecated config.cfg"):
             result = resolver._read_entrypoint(module_dir_with_config_cfg, "mod1")
         assert result == "legacy_run.py"
+
+    def test_a_typo_in_the_yaml_is_named_also_when_config_cfg_is_used(
+        self, resolver, module_dir_with_config_cfg
+    ):
+        """With both files, the config.cfg messages say what the yaml lacks."""
+        module_dir = module_dir_with_config_cfg
+        (module_dir / "omnibenchmark.yaml").write_text("entrypoint: {default: r.py}\n")
+        hint = "perhaps you meant `entrypoints`?"
+        with pytest.warns(FutureWarning, match="perhaps you meant `entrypoints`"):
+            assert resolver._read_entrypoint(module_dir, "mod1") == "legacy_run.py"
+        with pytest.raises(ValueError, match="only supports the 'default'") as named:
+            resolver._read_entrypoint(module_dir, "mod1", entrypoint_key="other")
+        assert hint in str(named.value)
+        (module_dir / "config.cfg").write_text("[other]\nx = 1\n")
+        with pytest.warns(FutureWarning):
+            with pytest.raises(ValueError, match="Invalid config.cfg") as broken:
+                resolver._read_entrypoint(module_dir, "mod1")
+        assert hint in str(broken.value)
 
 
 class TestRepositoryEntrypointField:
