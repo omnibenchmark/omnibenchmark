@@ -436,6 +436,38 @@ class TestReadEntrypoint:
         with pytest.raises(ValueError, match="omnibenchmark.yaml"):
             resolver._read_entrypoint(empty_dir, "empty_mod")
 
+    @pytest.mark.parametrize(
+        "content, expected",
+        [
+            # The typo of issue #450.
+            ("entrypoint: {default: run.py}\n", "perhaps you meant `entrypoints`?"),
+            ("Entrypoints: {default: run.py}\n", "perhaps you meant `entrypoints`?"),
+            ("name: mod\nscript: run.py\n", "(found: `name`, `script`)"),
+            ("", "is empty"),
+            ("- run.py\n", "is not a mapping"),
+        ],
+    )
+    def test_config_without_entrypoints_says_what_is_wrong(
+        self, resolver, tmp_path, content, expected
+    ):
+        """An omnibenchmark.yaml that exists is not reported as missing."""
+        (tmp_path / "omnibenchmark.yaml").write_text(content)
+        with pytest.raises(ValueError) as exc_info:
+            resolver._read_entrypoint(tmp_path, "mod1")
+        message = str(exc_info.value)
+        assert expected in message
+        assert str(tmp_path / "omnibenchmark.yaml") in message and "'mod1'" in message
+        assert "No configuration file found" not in message
+        assert "Expected an `entrypoints` mapping" in message
+
+    def test_config_without_entrypoints_still_falls_back_to_config_cfg(
+        self, resolver, module_dir_with_config_cfg
+    ):
+        (module_dir_with_config_cfg / "omnibenchmark.yaml").write_text("name: mod\n")
+        with pytest.warns(FutureWarning, match="deprecated config.cfg"):
+            result = resolver._read_entrypoint(module_dir_with_config_cfg, "mod1")
+        assert result == "legacy_run.py"
+
 
 class TestRepositoryEntrypointField:
     """Tests for the entrypoint field on Repository model."""

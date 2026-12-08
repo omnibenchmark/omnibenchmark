@@ -14,6 +14,7 @@ The resolver acts as the bridge between abstract models (Benchmark, Module)
 and concrete execution entities (ResolvedModule, ResolvedNode).
 """
 
+import difflib
 import logging
 import shlex
 import shutil
@@ -757,6 +758,9 @@ class ModuleResolver:
         """
         # Try new-style omnibenchmark.yaml first
         yaml_path = module_dir / "omnibenchmark.yaml"
+        # Why an omnibenchmark.yaml that exists gives no entrypoint. Raised
+        # only if config.cfg does not give one either.
+        no_entrypoints: Optional[str] = None
         if yaml_path.exists():
             try:
                 with open(yaml_path, "r") as f:
@@ -781,6 +785,9 @@ class ModuleResolver:
                             f"Invalid omnibenchmark.yaml format in '{module_id}'. "
                             "Expected 'entrypoints' to be a dict."
                         )
+                no_entrypoints = self._no_entrypoints_message(
+                    config, yaml_path, module_id
+                )
             except yaml.YAMLError as e:
                 raise ValueError(
                     f"Failed to parse omnibenchmark.yaml in '{module_id}': {e}"
@@ -819,7 +826,35 @@ class ModuleResolver:
                     "Expected a [DEFAULT] section with a SCRIPT key."
                 )
 
+        if no_entrypoints:
+            raise ValueError(no_entrypoints)
+
         raise ValueError(
             f"No configuration file found for module '{module_id}' in {module_dir}. "
             "Expected omnibenchmark.yaml or config.cfg."
         )
+
+    @staticmethod
+    def _no_entrypoints_message(config: object, yaml_path: Path, module_id: str) -> str:
+        """Say why an omnibenchmark.yaml that exists declares no entrypoints.
+
+        A misspelled key, such as `entrypoint:`, is named with the fix.
+        """
+        expected = (
+            "Expected an `entrypoints` mapping, for example "
+            "`entrypoints: {default: run.py}`."
+        )
+        where = f"{yaml_path} of module '{module_id}'"
+        if config is None:
+            return f"{where} is empty. {expected}"
+        if not isinstance(config, dict):
+            return f"{where} is not a mapping. {expected}"
+        keys = [str(key) for key in config]
+        close = difflib.get_close_matches("entrypoints", keys, n=1, cutoff=0.75)
+        if close:
+            return (
+                f"{where} has no `entrypoints` key. Found `{close[0]}`: "
+                f"perhaps you meant `entrypoints`? {expected}"
+            )
+        found = ", ".join(f"`{key}`" for key in keys) or "none"
+        return f"{where} has no `entrypoints` key (found: {found}). {expected}"
