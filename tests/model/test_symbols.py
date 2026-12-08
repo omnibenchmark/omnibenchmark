@@ -249,3 +249,25 @@ def test_a_key_that_yaml_reads_as_a_value_is_still_the_id_the_plan_writes():
     module = next(s for s in found["symbols"] if s["kind"] == "module")
     assert module["container"] == "0x10"
     assert [r["id"] for r in found["references"]] == ["on", "0x1"]
+
+
+@pytest.mark.short
+def test_an_alias_of_a_mapping_or_of_a_key_is_left_out_too():
+    found = plan_symbols(
+        "stages:\n"
+        "  - id: &k lab\n"
+        "    modules:\n"
+        "      - {id: m, requires: &r {kind: v}}\n"
+        "      - {id: n, requires: *r, provides: *r}\n"
+        "      - {id: o, requires: {*k : v}}\n"
+    )
+    assert _ids(found["references"]) == [("label", "kind", 4)]
+    assert ("stage", "lab", 2) in _ids(found["symbols"])
+
+
+@pytest.mark.short
+def test_a_list_where_an_id_is_declared_declares_nothing():
+    found = plan_symbols(
+        "stages:\n  - id: s\n    provides: [kind]\n    modules:\n      - {id: [x, y]}\n"
+    )
+    assert _ids(found["symbols"]) == [("stage", "s", 2), ("label", "kind", 3)]

@@ -144,7 +144,8 @@ to `.vscode/tasks.json` and run it on the open plan with *Tasks: Run Task*:
 `ob describe plan --symbols` lists the ids a plan declares (environments,
 stages, modules, outputs, labels and `foreach` captures) and every place where
 the plan names one in a field (`inputs`, `gather`, `software_environment`,
-`exclude`, `requires`, `over`), each with its line and column:
+`validators.env`, `exclude`, `over`, and the keys of a module's `requires`
+and `provides`), each with its line and column:
 
 ```bash
 ob describe plan --symbols benchmark.yaml

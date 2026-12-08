@@ -28,7 +28,7 @@ class Rule:
     ``where`` is a path into the plan, its parts joined by ``/``: a name is a
     key of a mapping, ``*`` every item of a list, and a last part ``{key}``
     every key of a mapping, for ids that are keys. A path that ends at a list
-    means each of its items. A field that takes two shapes has a rule for
+    means each of its items, for a rule that does not declare. A field that takes two shapes has a rule for
     each: one that does not fit what the plan holds finds nothing.
 
     ``detail`` names the fields beside a declared id that say what it is, the
@@ -57,7 +57,7 @@ RULES: Tuple[Rule, ...] = (
     ),
     Rule("environment", "validators/env"),
     Rule("stage", "stages/*/id", declares=True, detail=("name",)),
-    Rule("label", "stages/*/provides", declares=True),
+    Rule("label", "stages/*/provides/*", declares=True),
     # `inputs: [a, b]`, or the older `inputs: [{entries: [a, b]}]`.
     Rule("output", "stages/*/inputs"),
     Rule("output", "stages/*/inputs/*/entries"),
@@ -119,6 +119,11 @@ class _Collector:
         self.first: Dict[Span, str] = {}
         for path, (_, span) in source_map.scalars.items():
             self.first.setdefault(span, path)
+        # Likewise the first path of each key: a mapping that is an alias
+        # has the keys of its anchor.
+        self.first_key: Dict[Span, str] = {}
+        for path, span in source_map.key_spans.items():
+            self.first_key.setdefault(span, path)
         # The keys of each mapping, as written, with their paths.
         self.children: Dict[str, List[Tuple[str, str]]] = {}
         for path, key in source_map.keys.items():
@@ -161,6 +166,12 @@ class _Collector:
         if key:
             text = self.source_map.keys.get(path)
             span = self.source_map.key_spans.get(path)
+            # A key that is an alias (`*name: value`) is a scalar of
+            # another place too.
+            if span is not None and (
+                self.first_key.get(span) != path or span in self.first
+            ):
+                return
         else:
             text, span = self.source_map.scalars.get(path, (None, None))
             if span is not None and self.first.get(span) != path:
@@ -200,7 +211,9 @@ class _Collector:
         id of the stage it is in.
         """
         if not parts:
-            if isinstance(value, list):
+            # One id or a list of them where the plan names ids. An id is
+            # declared by a scalar: a list there is a mistake, not ids.
+            if isinstance(value, list) and not rule.declares:
                 for index, item in enumerate(value):
                     self._add(rule, item, f"{path}[{index}]", beside, stage)
             else:
