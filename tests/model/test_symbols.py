@@ -177,6 +177,7 @@ def _ids(entries):
     return [(entry["kind"], entry["id"], entry["range"]["line"]) for entry in entries]
 
 
+@pytest.mark.short
 def test_an_id_is_the_text_of_the_plan_not_what_yaml_makes_of_it():
     found = plan_symbols(
         "stages:\n"
@@ -189,6 +190,7 @@ def test_an_id_is_the_text_of_the_plan_not_what_yaml_makes_of_it():
     assert _ids(found["references"]) == [("output", "yes", 3), ("output", "010", 3)]
 
 
+@pytest.mark.short
 def test_an_anchor_or_a_tag_is_not_part_of_the_range_and_an_alias_is_left_out():
     text = (
         "stages:\n"
@@ -209,6 +211,7 @@ def test_an_anchor_or_a_tag_is_not_part_of_the_range_and_an_alias_is_left_out():
     assert _ids(found["references"]) == [("environment", "host", 4)]
 
 
+@pytest.mark.short
 def test_lists_the_ids_of_metric_collectors():
     found = plan_symbols(
         "metric_collectors:\n"
