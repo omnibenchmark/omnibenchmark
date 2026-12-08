@@ -1,0 +1,173 @@
+"""The ids of a plan and their places (`ob describe plan --symbols`)."""
+
+import pytest
+import yaml
+
+from omnibenchmark.model.symbols import KINDS, SYMBOLS_VERSION, plan_symbols
+
+PLAN = """\
+id: t
+software_environments:
+  host: {description: the host}
+  "r-env": {conda: envs/r.yml}
+validators: {env: host}
+stages:
+  - id: data
+    name: Data
+    provides: [kind]
+    modules:
+      - id: d
+        software_environment: host
+        provides: {kind: small}
+        repository: {url: https://example.org/r, commit: abc}
+    outputs:
+      - {id: counts, path: "{part}/{module.id}.json", foreach: part}
+      - {id: "meta", path: meta.json}
+  - id: methods
+    inputs: [counts, meta]
+    over: part
+    modules:
+      - {id: m, name: "😀", exclude: [d], requires: {kind: small}}
+    outputs:
+      - {id: result, path: result.json}
+  - id: all
+    gather: {from: [result, nope], group_by: data}
+    modules:
+      - {id: g}
+"""
+
+
+def _cut(text, entry):
+    """The text that the range of ``entry`` covers."""
+    where = entry["range"]
+    assert where["end_line"] == where["line"]
+    line = text.splitlines()[where["line"] - 1]
+    return line[where["column"] - 1 : where["end_column"] - 1]
+
+
+def _named(entries):
+    return [(entry["kind"], entry["id"]) for entry in entries]
+
+
+@pytest.fixture(scope="module")
+def found():
+    return plan_symbols(PLAN)
+
+
+@pytest.mark.short
+def test_lists_what_the_plan_declares_in_the_order_of_the_text(found):
+    assert found["version"] == SYMBOLS_VERSION
+    assert _named(found["symbols"]) == [
+        ("environment", "host"),
+        ("environment", "r-env"),
+        ("stage", "data"),
+        ("label", "kind"),
+        ("module", "d"),
+        ("output", "counts"),
+        ("capture", "part"),
+        ("output", "meta"),
+        ("stage", "methods"),
+        ("module", "m"),
+        ("output", "result"),
+        ("stage", "all"),
+        ("module", "g"),
+    ]
+
+
+@pytest.mark.short
+def test_lists_where_the_plan_names_an_id_declared_or_not(found):
+    assert _named(found["references"]) == [
+        ("environment", "host"),
+        ("environment", "host"),
+        ("label", "kind"),
+        ("output", "counts"),
+        ("output", "meta"),
+        ("capture", "part"),
+        ("module", "d"),
+        ("label", "kind"),
+        ("output", "result"),
+        ("output", "nope"),
+        ("stage", "data"),
+    ]
+
+
+@pytest.mark.short
+def test_a_range_covers_the_id_alone(found):
+    """Without quotes, and counted in characters: `d` follows an emoji."""
+    for entry in found["symbols"] + found["references"]:
+        assert _cut(PLAN, entry) == entry["id"], entry
+        assert entry["kind"] in KINDS
+
+
+@pytest.mark.short
+def test_a_symbol_says_where_it_belongs_and_what_it_is(found):
+    by_name = {(s["kind"], s["id"]): s for s in found["symbols"]}
+
+    def about(kind, name):
+        symbol = by_name[kind, name]
+        return symbol["container"], symbol["detail"], symbol["path"]
+
+    assert about("environment", "host") == (
+        None,
+        "the host",
+        "software_environments.host",
+    )
+    assert about("environment", "r-env")[1] == "envs/r.yml"
+    assert about("stage", "data") == (None, "Data", "stages[0].id")
+    assert about("module", "d") == (
+        "data",
+        "https://example.org/r",
+        "stages[0].modules[0].id",
+    )
+    assert about("module", "m")[1] == "😀"
+    assert about("output", "counts")[:2] == ("data", "{part}/{module.id}.json")
+    assert about("capture", "part")[0] == "data"
+    assert about("label", "kind") == ("data", None, "stages[0].provides[0]")
+
+
+@pytest.mark.short
+@pytest.mark.parametrize(
+    "text, symbols, references",
+    [
+        # Environments as a list, inputs as `entries`, a gather as a list.
+        (
+            "software_environments:\n  - {id: env, conda: e.yml}\n"
+            "stages:\n  - id: s\n    inputs: [{entries: [a, b]}]\n"
+            "    gather: [{from: a, group_by: s}]\n",
+            [("environment", "env"), ("stage", "s")],
+            [("output", "a"), ("output", "b"), ("output", "a"), ("stage", "s")],
+        ),
+        # A number where an id goes is read as the plan writes it.
+        ("stages:\n  - id: 1\n    inputs: [2]\n", [("stage", "1")], [("output", "2")]),
+    ],
+)
+def test_reads_the_other_shapes_a_plan_may_have(text, symbols, references):
+    found = plan_symbols(text)
+    assert _named(found["symbols"]) == symbols
+    assert _named(found["references"]) == references
+
+
+@pytest.mark.short
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "a: 1\n",
+        "- not a mapping\n",
+        "stages: nope\nsoftware_environments: 3\n",
+        "stages:\n  - nope\n  - {id: [a], modules: {x: 1}, outputs: [1, [2]], inputs: x}\n",
+        "stages:\n  - {id: , inputs: [~, {entries: x}], gather: {from: {a: 1}}}\n",
+        "stages:\n  - modules: [{id: m, exclude: x, requires: [a], provides: 1}]\n",
+    ],
+)
+def test_a_plan_that_is_half_written_is_no_error(text):
+    """An editor asks while the plan is being typed."""
+    found = plan_symbols(text)
+    for entry in found["symbols"] + found["references"]:
+        assert entry["id"] and entry["range"]
+
+
+@pytest.mark.short
+def test_text_that_is_not_yaml_is_an_error():
+    with pytest.raises(yaml.YAMLError):
+        plan_symbols("stages: [")

@@ -138,3 +138,19 @@ to `.vscode/tasks.json` and run it on the open plan with *Tasks: Run Task*:
   ]
 }
 ```
+
+## The ids of a plan, for editor tooling
+
+`ob describe plan --symbols` lists the ids a plan declares (environments,
+stages, modules, outputs, labels and `foreach` captures) and every place where
+the plan names one, each with its line and column:
+
+```bash
+ob describe plan --symbols benchmark.yaml
+ob describe plan --symbols --json --stdin-filename benchmark.yaml < benchmark.yaml
+```
+
+An editor extension uses the JSON to complete an id in `inputs:` or
+`software_environment:`, and to jump from a use to its declaration. The plan
+has to be valid YAML, but it need not pass `ob validate plan`: the command
+also answers for a plan that is half written.

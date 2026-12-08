@@ -86,17 +86,56 @@ def snakemake_graph(ctx, benchmark: str):
 
 @add_debug_option
 @describe.command("plan")
-@click.argument("benchmark", type=click.Path(exists=True))
+@click.argument("benchmark", required=False)
 @click.option("--json", "as_json", is_flag=True, help="Print as JSON.")
-def describe_plan(benchmark, as_json):
+@click.option(
+    "--symbols",
+    is_flag=True,
+    help=(
+        "List the ids the plan declares (environments, stages, modules, "
+        "outputs, labels, captures) and where it names them, for editors. "
+        "The plan must be valid YAML; it need not pass `ob validate plan`."
+    ),
+)
+@click.option(
+    "--stdin-filename",
+    metavar="PATH",
+    help=(
+        "With --symbols: read the plan from stdin, e.g. an unsaved editor "
+        "buffer. PATH names it in messages and need not exist."
+    ),
+)
+def describe_plan(benchmark, as_json, symbols, stdin_filename):
     """Print a plan's identity: id, version, api_version, summary_hash, provenance.
 
     summary_hash is the SHA-256 of the plan's execution-relevant fields, the one
     run records carry, so other tools can match runs to a plan file. It reads
     the plan only: no modules are fetched.
 
+    With --symbols, print the ids of the plan and their places instead.
+
     BENCHMARK: Path to benchmark YAML file.
     """
+    if stdin_filename:
+        if not symbols:
+            raise click.UsageError("--stdin-filename needs --symbols.")
+        if benchmark not in (None, "-"):
+            raise click.UsageError("Give BENCHMARK or --stdin-filename, not both.")
+        benchmark = stdin_filename
+        text = sys.stdin.buffer.read().decode("utf-8")
+    elif benchmark is None:
+        raise click.UsageError("Missing argument 'BENCHMARK'.")
+    elif not Path(benchmark).exists():
+        raise click.BadParameter(
+            f"Path '{benchmark}' does not exist.", param_hint="'BENCHMARK'"
+        )
+    else:
+        text = None
+
+    if symbols:
+        _print_symbols(benchmark, text, as_json)
+        return
+
     try:
         m = Benchmark.from_yaml(Path(benchmark))
     except Exception as e:
@@ -116,6 +155,30 @@ def describe_plan(benchmark, as_json):
         return
     for k, v in info.items():
         click.echo(f"{k}: {'' if v is None else v}")
+
+
+def _print_symbols(benchmark: str, text: Optional[str], as_json: bool) -> None:
+    """Print the symbols of the plan at ``benchmark``, or of ``text`` if given."""
+    import yaml
+
+    from omnibenchmark.model.symbols import plan_symbols
+
+    try:
+        if text is None:
+            text = Path(benchmark).read_text(encoding="utf-8")
+        found = plan_symbols(text)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        raise click.ClickException(f"Failed to read {benchmark}: {e}")
+    if as_json:
+        click.echo(json.dumps(found, indent=2))
+        return
+    for title, entries in (("declares", "symbols"), ("names", "references")):
+        for entry in found[entries]:
+            where = entry["range"]
+            click.echo(
+                f"{benchmark}:{where['line']}:{where['column']}: "
+                f"{title} {entry['kind']} {entry['id']}"
+            )
 
 
 @add_debug_option
