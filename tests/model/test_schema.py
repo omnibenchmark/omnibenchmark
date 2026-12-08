@@ -255,6 +255,8 @@ GATED = {
         "0.7.0",
     ),
     "stages/*/over": ("  - id: data\n", "  - id: data\n    over: part\n", "0.7.0"),
+    # GOOD has `inputs` on its gather.
+    "stages/*/inputs": ("id: t\n", "id: t\n", "0.7.0"),
     "metric_collectors": (
         "id: t\n",
         "id: t\nmetric_collectors:\n  - id: m\n    inputs: [counts]\n    outputs: []\n"

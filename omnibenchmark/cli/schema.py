@@ -55,4 +55,8 @@ def schema(api_version: Optional[str], output: Optional[Path]):
     if output is None:
         click.echo(document)
     else:
-        output.write_text(document + "\n")
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(document + "\n")
+        except OSError as e:
+            raise click.ClickException(f"Cannot write {output}: {e}")

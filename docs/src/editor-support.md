@@ -100,9 +100,11 @@ repos:
 ```
 
 The hook runs the `ob` that is installed, so the file follows your upgrades;
-`rev` only selects the hook. When the schema changes, the commit stops with
-the new file to add. To write it elsewhere, set
-`args: [schemas/plan.schema.json]`. A plan that names the published schema by
+`rev` only selects the hook. It needs `ob` on `PATH`, so it does not run on a
+hosted service such as pre-commit.ci. Add the file to git once
+(`git add plan.schema.json`): pre-commit only sees a change to a file that git
+tracks. From then on, when the schema changes, the commit stops with the new
+file to add. To write it elsewhere, set `args: [schemas/plan.schema.json]`. A plan that names the published schema by
 its URL needs no hook.
 
 ## Show `ob validate plan` findings in the editor

@@ -63,13 +63,15 @@ class Gate(NamedTuple):
     items of a list. The field is there from ``since`` on, and up to but not
     including ``removed``. Outside that range the plan may only leave it
     empty, or leave it null if ``null_only``, as the checks of
-    ``Benchmark`` have it.
+    ``Benchmark`` have it. With ``beside``, that holds only where the field
+    of that name next to it is set.
     """
 
     path: str
     since: Optional[APIVersion] = None
     removed: Optional[APIVersion] = None
     null_only: bool = False
+    beside: Optional[str] = None
 
     def open_at(self, version: APIVersion) -> bool:
         return (self.since is None or version >= self.since) and (
@@ -82,6 +84,8 @@ class Gate(NamedTuple):
         if self.removed is not None:
             return f"`{name}` was removed in api_version {self.removed.value}."
         assert self.since is not None
+        if self.beside is not None:
+            name = f"{name}` with `{self.beside}"
         return f"`{name}` requires api_version \u2265 {self.since.value}."
 
 
@@ -96,10 +100,13 @@ GATES = (
     Gate("stages/*/outputs/*/validators", since=APIVersion.V0_8_0),
     Gate("stages/*/outputs/*/foreach", since=APIVersion.V0_8_0),
     Gate("stages/*/over", since=APIVersion.V0_8_0, null_only=True),
+    Gate("stages/*/inputs", since=APIVersion.V0_8_0, beside="gather"),
     Gate("metric_collectors", removed=APIVersion.V0_8_0),
 )
 
 _NULL: Dict[str, Any] = {"type": "null"}
+#: What a field holds that is written and not used.
+_EMPTY: List[Any] = [None, [], {}, ""]
 _STRING: Dict[str, Any] = {"type": "string"}
 _OWN_KEYS: Dict[str, Any] = {f"^{EXTENSION_PREFIX}": {}}
 #: The strings pydantic reads as an integer, such as `cores: "4"`, and those
@@ -145,14 +152,18 @@ def _closed(gate: Gate) -> Dict[str, Any]:
     the very field that is closed.
     """
     schema: Dict[str, Any] = {
-        "enum": [None] if gate.null_only else [None, [], {}, ""],
+        "enum": [None] if gate.null_only else _EMPTY,
         "errorMessage": gate.message,
     }
-    for key in reversed(gate.path.split("/")):
+    for depth, key in enumerate(reversed(gate.path.split("/"))):
         if key == "*":
             schema = {"items": schema}
-        else:
-            schema = {"properties": {key: {**schema, "doNotSuggest": True}}}
+            continue
+        schema = {"properties": {key: {**schema, "doNotSuggest": True}}}
+        if depth == 0 and gate.beside is not None:
+            used = {"not": {"enum": _EMPTY}}
+            beside = {"required": [gate.beside], "properties": {gate.beside: used}}
+            schema = {"if": beside, "then": schema}
     return schema
 
 

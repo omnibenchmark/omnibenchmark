@@ -53,3 +53,17 @@ def test_pre_commit_hook_writes_the_schema(tmp_path, monkeypatch):
     assert result.exit_code == 0 and result.stdout == ""
     written = tmp_path / hook["args"][0]
     assert written.read_text() == schema_document() + "\n"
+
+
+@pytest.mark.short
+def test_output_makes_the_folder_and_says_when_it_cannot_write(tmp_path):
+    target = tmp_path / "schemas" / "deep" / "plan.schema.json"
+    result = CliRunner().invoke(cli, ["schema", "--output", str(target)])
+    assert result.exit_code == 0, result.output
+    assert json.loads(target.read_text())["title"]
+
+    blocked = tmp_path / "file"
+    blocked.write_text("")
+    result = CliRunner().invoke(cli, ["schema", "-o", str(blocked / "a.json")])
+    assert result.exit_code == 1
+    assert "Cannot write" in result.output
