@@ -3,11 +3,52 @@ from collections.abc import Mapping
 import json
 import hashlib
 import itertools
+import re
 
-from typing import List, Optional, TYPE_CHECKING
+from typing import Any, List, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from omnibenchmark.model.benchmark import Parameter
+
+
+_RANGE = re.compile(r"\{(\d+)\.\.(\d+)\}")
+
+
+def _expand_string(value: str) -> List[str]:
+    m = _RANGE.search(value)
+    if m is None:
+        return [value]
+    lo, hi = m.group(1), m.group(2)
+    if int(lo) > int(hi):
+        raise ValueError(f"Range '{m.group(0)}' in '{value}' is descending.")
+    # As in bash: a leading zero on either bound pads to the wider bound.
+    padded = any(len(b) > 1 and b[0] == "0" for b in (lo, hi))
+    width = max(len(lo), len(hi)) if padded else 0
+    head, rests = value[: m.start()], _expand_string(value[m.end() :])
+    return [
+        f"{head}{i:0{width}d}{rest}"
+        for i in range(int(lo), int(hi) + 1)
+        for rest in rests
+    ]
+
+
+def expand_ranges(value: Any) -> Any:
+    """Expand bash-style `{a..b}` ranges in a parameter value (api >= 0.9.0).
+
+    A string holding a range becomes a list, so it fans out as one Cartesian
+    axis; list elements that expand are flattened in place. Zero padding
+    follows bash: `s{001..099}` is `s001` .. `s099`, `{1..010}` is `001` .. `010`.
+    Only non-negative integer bounds are ranges; `{a..c}`, `{1..9..2}` and
+    `{-1..1}` stay literal. Raises ValueError on a descending range.
+    """
+    if isinstance(value, str):
+        return _expand_string(value) if _RANGE.search(value) else value
+    if isinstance(value, list):
+        items: List[Any] = list(value)
+        return [
+            x for v in items for x in (_expand_string(v) if isinstance(v, str) else [v])
+        ]
+    return value
 
 
 class Params:
