@@ -520,6 +520,29 @@ A list value is expanded: `- e: [1, 2]` is two parameter sets, `--e 1` and
 `--e 2`, and several lists in one entry give every combination. The older
 `- values: ["-a 0", "-b 0.1"]` form is deprecated.
 
+### Number a parameter with a range
+
+From api 0.9.0, a parameter value can hold a bash-style range. It expands
+to a list, so each value runs as its own node:
+
+```yaml
+        parameters:
+          - sample: ["ctrl", "s{08..10}"]   # ctrl, s08, s09, s10
+            lane: "L{1..2}"                 # L1, L2
+```
+
+This module runs 8 times, once per `sample` × `lane` combination.
+
+- Quote the value. Unquoted, `lane: {1..2}` is a YAML mapping, not a range.
+- Bounds are inclusive. As in bash, a leading zero on either bound pads every
+  value to the wider bound: `{08..10}` is `08, 09, 10`, `{1..010}` is
+  `001` to `010`.
+- A descending range (`{3..1}`) is an error.
+- Only non-negative integers form a range. `{a..c}`, `{1..9..2}` and `{-1..1}`
+  are passed literally.
+- Ranges are not expanded in the deprecated `values:` form, nor below api 0.9.0.
+- A value that expands to more than 1000 entries gives a warning.
+
 ## Exclude certain module-module chains
 
 Module `M1` won't use inputs from module `D2`. (To rule out a kind of data

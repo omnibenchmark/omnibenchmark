@@ -1,12 +1,12 @@
 # 004: Omnibenchmark YAML Specification (v12)
 
 [![Status: Accepted](https://img.shields.io/badge/Status-Accepted-blue.svg)](https://github.com/omnibenchmark/docs/design)
-[![Version: 13](https://img.shields.io/badge/Version-13-blue.svg)](https://github.com/omnibenchmark/docs/design)
+[![Version: 14](https://img.shields.io/badge/Version-14-blue.svg)](https://github.com/omnibenchmark/docs/design)
 
 **Authors**: ben
 **Date**: 2025-01-20
 **Status**: Accepted
-**Version**: 13
+**Version**: 14
 **Supersedes**: N/A
 **Reviewed-by**: daninci
 **Related Issues**: #283
@@ -28,6 +28,7 @@
 | 11      | 2026-11-03 | §3.14: output validators, declared per output (`outputs[].validators`), run in `validators.env` (api 0.8.0) | ben |
 | 12      | 2026-11-05 | §3.15: `foreach` outputs; `over` closes one (api 0.8.0) | ben |
 | 13      | 2026-11-25 | §3.12: `gather[].group_by` takes a list of stage ids (api 0.9.0) | ben |
+| 14      | 2026-12-08 | §3.5: `{a..b}` ranges in parameter values (api 0.9.0) | ben |
 
 ## 1. Problem Statement
 
@@ -224,6 +225,16 @@ Modules MUST NOT declare these in their YAML configuration.
 #### Parameter Values
 
 - **String**: Passed directly (`evaluate: "1+1"` → `--evaluate 1+1`)
+- **List**: One Cartesian axis; each element runs as its own node.
+- **Range** (api ≥ 0.9.0): a string holding `{a..b}` expands to a list,
+  bounds inclusive: `s{1..3}` → `[s1, s2, s3]`. Padding follows bash: a
+  leading zero on either bound pads to the wider one (`s{08..10}` →
+  `s08, s09, s10`; `{1..010}` → `001 … 010`). Ranges inside a list are
+  flattened in place, and several ranges in one string multiply. A
+  descending range is an error. Only non-negative integer bounds form a
+  range: `{a..c}`, `{1..9..2}` and `{-1..1}` stay literal, as does any
+  range below 0.9.0 or in the legacy `values:` form. The value MUST be
+  quoted; unquoted, `{1..2}` is a YAML mapping.
 
 #### Wildcard-Based Resolution
 

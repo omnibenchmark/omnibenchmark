@@ -25,6 +25,7 @@ api_version: "0.8.0"
 | 0.6.0 | No change. | No change. | No change. |
 | 0.7.0 | `provides` / `requires` [labels](glossary.md#label); `gather:` stages; a stage may join inputs from divergent branches. | A gather module receives `--<id> p1 p2 …`. | Fan-in nodes write `lineage.json`. |
 | 0.8.0 | Stage and module ids are letters, digits and underscores; output `validators`; `metric_collectors` rejected; `group_by` groups by ancestor node; a grouped gather may declare `inputs`. | `--output id=PATH` per stage output; a gather module receives `--from-files <lineage.json>`. | Flat, one directory `stage.module[.params]` per node; `out/by-params/` view. |
+| 0.9.0 | A quoted `{a..b}` in a parameter value expands to a list ([how-to](howto.md#number-a-parameter-with-a-range)). | No change. | No change. |
 
 Template variables `{module.id}`, `{module.name}`, `{module.stage}` and
 `{params.KEY}` work at every api version.
