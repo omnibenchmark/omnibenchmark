@@ -2,28 +2,18 @@
 
 ## Complete and check a plan as you type
 
-`ob schema` prints a JSON schema of the plan. An editor with YAML support
-reads it to complete keys and values, show the description of a field on
-hover, and mark a misspelled key, a missing field or a value of the wrong type
-while you type. The schema describes the plan as the installed `ob` reads it,
-so write it again after an upgrade:
+An editor with YAML support reads a JSON schema of the plan to complete keys
+and values, show the description of a field on hover, and mark a misspelled
+key, a missing field or a value of the wrong type while you type.
 
-```bash
-ob schema -o plan.schema.json
-```
+### Start with the published schema
 
-Name it in the first line of the plan. The path is relative to the plan:
-
-```yaml
-# yaml-language-server: $schema=plan.schema.json
-id: my_benchmark
-```
-
-The schema of the development version is published with these docs, so a plan
-can name it without a file of its own:
+The reference schema is published with these docs at docs.omnibenchmark.org.
+Name it in the first line of the plan; there is nothing to install or save:
 
 ```yaml
 # yaml-language-server: $schema=https://docs.omnibenchmark.org/latest/schema/plan.schema.json
+id: my_benchmark
 ```
 
 `latest` follows the `main` branch and may know fields that your `ob` does
@@ -31,7 +21,29 @@ not. Each release has its own schema, with its tag in place of `latest`
 (`.../v1.2.3/schema/plan.schema.json`), starting with the first release that
 has `ob schema`.
 
-This line is read by [yaml-language-server](https://github.com/redhat-developer/yaml-language-server),
+### Work offline with a local copy
+
+The editor fetches the published schema over the network. To work offline, or
+to check against exactly the `ob` you have installed, `ob schema` writes the
+same schema to a file:
+
+```bash
+ob schema -o plan.schema.json
+```
+
+Name the file in place of the URL. The path is relative to the plan:
+
+```yaml
+# yaml-language-server: $schema=plan.schema.json
+id: my_benchmark
+```
+
+The file describes the plan as the installed `ob` reads it, so write it again
+after an upgrade, or let a [hook](#keep-the-schema-file-up-to-date) do it.
+
+### Editors
+
+The `# yaml-language-server` line is read by [yaml-language-server](https://github.com/redhat-developer/yaml-language-server),
 which is behind the YAML extension of VS Code and the YAML support of Neovim,
 Helix, Emacs and Sublime Text. JetBrains IDEs take the file under
 *Languages & Frameworks > Schemas and DTDs > JSON Schema Mappings*. In VS Code
@@ -45,6 +57,8 @@ leave the plans as they are:
   }
 }
 ```
+
+### What the schema checks
 
 The schema checks the structure of the plan only. It does not know that an
 input names an output of an earlier stage, or that an environment file exists:
