@@ -7,15 +7,25 @@ may write some fields in another shape, which ``Benchmark.from_yaml`` and the
 
 The schema checks structure only: types, required fields, enum values and
 unknown keys. Rules that relate fields stay in the model.
+
+It is stricter than the loader in one place: ``STRING_ONLY`` fields must be
+strings, although the loader still converts a number.
+
+One rule that relates fields is in the schema: ``GATES``, the fields an
+``api_version`` does not have. The schema applies those of the ``api_version``
+the plan declares, or of the one given to ``plan_json_schema``.
 """
 
 from copy import deepcopy
-from typing import Any, Dict, Iterator
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional
 
 from ._unknown_keys import EXTENSION_PREFIX
-from .benchmark import Benchmark
+from .benchmark import APIVersion, Benchmark
 
-#: The draft ``yaml-language-server`` supports best.
+#: The version of the specification the schema follows: "JSON Schema: A Media
+#: Type for Describing JSON Documents" (draft-handrews-json-schema-01),
+#: https://json-schema.org/draft-07. It is the one ``yaml-language-server``
+#: supports best; later versions rename keywords such as ``definitions``.
 DRAFT = "http://json-schema.org/draft-07/schema#"
 
 #: ``Model.field`` of every field the loader converts, with what a plan may
@@ -25,16 +35,68 @@ AUTHORED = frozenset(
     {
         "Benchmark.software_environments",  # also a mapping keyed by id
         "Benchmark.storage",  # also the endpoint URL alone
-        "Benchmark.version",  # also a number
-        "Benchmark.benchmark_yaml_spec",  # also a number
+        "Benchmark.version",  # a string: see STRING_ONLY
+        "Benchmark.benchmark_yaml_spec",  # deprecated; a string: see STRING_ONLY
         "Benchmark.api_version",  # the enum's values: no override
-        "Repository.commit",  # also a number
+        "Repository.commit",  # a string: see STRING_ONLY
         "Stage.inputs",  # a list of output ids
         "Stage.gather",  # also one mapping, whose `from` may be a list
         "Parameter",  # any keys
         "Resources",  # integers also as strings: pydantic coerces them
         "Parameter.values",  # scalars, read as strings
     }
+)
+
+#: Fields the schema wants quoted, although the loader converts a number:
+#: with a deprecation warning (`version: 1.0`), or silently (`commit: 1234567`).
+#: YAML reads an unquoted `1.10` as 1.1 and a hash such as `0123456` or `12e4567`
+#: as another number, so the number is not what the author wrote.
+STRING_ONLY = frozenset(
+    {"Benchmark.version", "Benchmark.benchmark_yaml_spec", "Repository.commit"}
+)
+
+
+class Gate(NamedTuple):
+    """A field that only some api versions have.
+
+    ``path`` leads to the field from the top of the plan, with ``*`` for the
+    items of a list. The field is there from ``since`` on, and up to but not
+    including ``removed``. Outside that range the plan may only leave it
+    empty, or leave it null if ``null_only``, as the checks of
+    ``Benchmark`` have it.
+    """
+
+    path: str
+    since: Optional[APIVersion] = None
+    removed: Optional[APIVersion] = None
+    null_only: bool = False
+
+    def open_at(self, version: APIVersion) -> bool:
+        return (self.since is None or version >= self.since) and (
+            self.removed is None or version < self.removed
+        )
+
+    @property
+    def message(self) -> str:
+        name = self.path.rsplit("/", 1)[-1]
+        if self.removed is not None:
+            return f"`{name}` was removed in api_version {self.removed.value}."
+        assert self.since is not None
+        return f"`{name}` requires api_version \u2265 {self.since.value}."
+
+
+#: The fields ``Benchmark`` checks against the api version of the plan
+#: (`requires-api-version` and `removed` in `ob validate plan`). A new check
+#: there must be listed here.
+GATES = (
+    Gate("stages/*/provides", since=APIVersion.V0_7_0),
+    Gate("stages/*/gather", since=APIVersion.V0_7_0),
+    Gate("stages/*/modules/*/provides", since=APIVersion.V0_7_0),
+    Gate("validators", since=APIVersion.V0_8_0, null_only=True),
+    Gate("stages/*/outputs/*/validators", since=APIVersion.V0_8_0),
+    Gate("stages/*/outputs/*/foreach", since=APIVersion.V0_8_0),
+    Gate("stages/*/over", since=APIVersion.V0_8_0, null_only=True),
+    Gate("metric_collectors", removed=APIVersion.V0_8_0),
 )
 
 _NULL: Dict[str, Any] = {"type": "null"}
@@ -72,6 +134,42 @@ def _subschemas(node: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
     for key in ("items", "additionalProperties"):
         if isinstance(node.get(key), dict):
             yield node[key]
+
+
+def _closed(gate: Gate) -> Dict[str, Any]:
+    """The plan, with the field of ``gate`` left empty.
+
+    ``enum`` and not ``maxItems``, so that editors show ``errorMessage``.
+    """
+    schema: Dict[str, Any] = {
+        "enum": [None] if gate.null_only else [None, [], {}, ""],
+        "errorMessage": gate.message,
+    }
+    for key in reversed(gate.path.split("/")):
+        schema = {"items": schema} if key == "*" else {"properties": {key: schema}}
+    return schema
+
+
+def _gates(api_version: Optional[APIVersion]) -> List[Dict[str, Any]]:
+    """What ``GATES`` asks of a plan, as the entries of an ``allOf``.
+
+    With ``api_version``, the gates closed at that version. Without, each gate
+    under the condition that the plan declares a version where it is closed.
+    A plan that declares none has the default of the model.
+    """
+    if api_version is not None:
+        return [_closed(gate) for gate in GATES if not gate.open_at(api_version)]
+    default = Benchmark.model_fields["api_version"].default
+    rules = []
+    for gate in GATES:
+        versions = [v for v in APIVersion if not gate.open_at(v)]
+        declared: Dict[str, Any] = {
+            "properties": {"api_version": {"enum": [v.value for v in versions]}}
+        }
+        if default not in versions:
+            declared["required"] = ["api_version"]
+        rules.append({"if": declared, "then": _closed(gate)})
+    return rules
 
 
 def _tidy(node: Dict[str, Any]) -> None:
@@ -118,8 +216,13 @@ def _tidy(node: Dict[str, Any]) -> None:
         _tidy(sub)
 
 
-def plan_json_schema() -> Dict[str, Any]:
-    """The JSON schema (draft 07) of a plan file.
+def plan_json_schema(api_version: Optional[APIVersion] = None) -> Dict[str, Any]:
+    """The JSON schema of a plan file, in the version of the specification
+    that ``DRAFT`` names.
+
+    A field that an api version does not have is an error (``GATES``). The
+    version is the ``api_version`` the plan declares, or ``api_version`` if
+    given: the schema then checks any plan as one of that version.
 
     Unknown keys are errors, as in ``ob validate plan``, except keys that
     start with ``x-`` and the keys of a parameter.
@@ -156,15 +259,11 @@ def plan_json_schema() -> Dict[str, Any]:
         top["storage"], {**storage, "type": ["object", "string", "null"]}
     )
 
-    # Numbers load with a deprecation warning (`version: 1.0`), or are read as
-    # strings (`commit: 1234567`).
-    top["version"] = _reshape(top["version"], {"type": ["string", "number"]})
+    # STRING_ONLY: the model's `str | float | int` of the deprecated
+    # `benchmark_yaml_spec` is narrowed; `version` and `commit` are strings
+    # in the model already.
     top["benchmark_yaml_spec"] = _reshape(
-        top["benchmark_yaml_spec"], {"type": ["string", "number", "null"]}
-    )
-    repository = defs["Repository"]["properties"]
-    repository["commit"] = _reshape(
-        repository["commit"], {"type": ["string", "number"]}
+        top["benchmark_yaml_spec"], {"type": ["string", "null"]}
     )
 
     # `inputs: [a, b]`. The model holds a list of `{entries: [a, b]}`, which a
@@ -238,6 +337,7 @@ def plan_json_schema() -> Dict[str, Any]:
             "title": "OmniBenchmark plan",
             "description": "A benchmark plan for omnibenchmark (benchmark.yaml).",
             **schema,
+            "allOf": _gates(api_version),
             "definitions": defs,
         }
     )

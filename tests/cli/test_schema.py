@@ -1,13 +1,17 @@
 """`ob schema`."""
 
 import json
+import shlex
+from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from omnibenchmark import __version__
 from omnibenchmark.cli.main import cli
 from omnibenchmark.cli.schema import schema_document
+from omnibenchmark.model.benchmark import APIVersion
 from omnibenchmark.model.schema import plan_json_schema
 
 
@@ -19,3 +23,33 @@ def test_prints_the_plan_schema_as_json():
     document = json.loads(result.stdout)
     assert __version__ in document.pop("$comment")
     assert document == plan_json_schema()
+
+
+@pytest.mark.short
+def test_api_version_gives_the_schema_of_that_version():
+    result = CliRunner().invoke(cli, ["schema", "--api-version", "0.7.0"])
+    assert result.exit_code == 0
+    document = json.loads(result.stdout)
+    assert "api_version 0.7.0" in document.pop("$comment")
+    assert document == plan_json_schema(APIVersion.V0_7_0)
+    assert document != plan_json_schema()
+
+
+@pytest.mark.short
+def test_unknown_api_version_is_a_usage_error():
+    result = CliRunner().invoke(cli, ["schema", "--api-version", "9.9.9"])
+    assert result.exit_code == 2
+
+
+@pytest.mark.short
+def test_pre_commit_hook_writes_the_schema(tmp_path, monkeypatch):
+    """The hook this repository offers runs `ob schema --output <file>`."""
+    hooks = Path(__file__).parents[2] / ".pre-commit-hooks.yaml"
+    (hook,) = yaml.safe_load(hooks.read_text())
+    command = [*shlex.split(hook["entry"]), *hook["args"]]
+    assert command[0] == "ob" and hook["pass_filenames"] is False
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(cli, command[1:])
+    assert result.exit_code == 0 and result.stdout == ""
+    written = tmp_path / hook["args"][0]
+    assert written.read_text() == schema_document() + "\n"

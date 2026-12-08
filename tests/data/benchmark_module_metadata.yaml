@@ -1,6 +1,6 @@
 id: mock_benchmark_metadata
 description: benchmark to test module metadata
-version: 1.0
+version: "1.0"
 benchmarker: "Bench Marker"
 software_backend: host
 software_environments:

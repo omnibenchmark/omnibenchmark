@@ -1,6 +1,7 @@
 """The JSON schema of a plan (`ob schema`) against what the loader accepts."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,13 @@ from pydantic import BaseModel
 
 from omnibenchmark.core.lint import lint_plan
 from omnibenchmark.model import benchmark as models
-from omnibenchmark.model.schema import AUTHORED, plan_json_schema
+from omnibenchmark.model.schema import (
+    AUTHORED,
+    GATES,
+    STRING_ONLY,
+    Gate,
+    plan_json_schema,
+)
 
 TESTS = Path(__file__).parents[1]
 
@@ -182,8 +189,6 @@ def test_bad_plan_fails(old, new, where, what, errors, tmp_path):
         ("inputs: [counts]", "inputs: [{entries: [counts]}]"),
         ("{k: [1, 2], anything: x}", "{values: [--k, 1]}"),
         ("{k: [1, 2], anything: x}", "{values: [--k, ~]}"),
-        ('version: "1.0"', "version: 1.0"),
-        ("commit: abc}}", "commit: 1234567}}"),
         # pydantic reads these strings as integers.
         ("  - id: all\n", "  - id: all\n    resources: {cores: '4', gpu: '1_0'}\n"),
         ("id: t\n", "id: t\nstorage: https://s3.example.org\nstorage_api: S3\n"),
@@ -206,11 +211,153 @@ def test_what_the_loader_accepts_passes(old, new, errors, tmp_path):
     assert errors(plan.read_text()) == []
 
 
+@pytest.mark.short
+@pytest.mark.parametrize(
+    "old, new, where",
+    [
+        ('version: "1.0"', "version: 1.0", "version"),
+        ("id: t\n", "id: t\nbenchmark_yaml_spec: 0.3\n", "benchmark_yaml_spec"),
+        ("commit: abc}}", "commit: 1234567}}", "stages/1/modules/0/repository/commit"),
+    ],
+)
+def test_wants_a_string_where_the_loader_still_converts_a_number(
+    old, new, where, errors, tmp_path
+):
+    """YAML changes an unquoted `1.10` or `0123456`, so the schema asks for
+    quotes before the loader does."""
+    assert old in GOOD
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(GOOD.replace(old, new))
+    assert not [d.message for d in lint_plan(plan) if d.is_error]
+    found = errors(plan.read_text())
+    assert len(found) == 1 and found[0].startswith(f"{where}: "), found
+    assert STRING_ONLY <= AUTHORED
+
+
+#: A use of each gated field in GOOD, and an api version without the field.
+GATED = {
+    "stages/*/provides": (
+        "  - id: data\n",
+        "  - id: data\n    provides: [k]\n",
+        "0.6.0",
+    ),
+    "stages/*/gather": ("id: t\n", "id: t\n", "0.6.0"),
+    "stages/*/modules/*/provides": ("{id: g,", "{id: g, provides: {k: v},", "0.6.0"),
+    "validators": ("id: t\n", "id: t\nvalidators: {}\n", "0.7.0"),
+    "stages/*/outputs/*/validators": (
+        "path: summary.json",
+        "path: summary.json, validators: [{script: check.py}]",
+        "0.7.0",
+    ),
+    "stages/*/outputs/*/foreach": (
+        "path: summary.json",
+        'path: "{part}/summary.json", foreach: part',
+        "0.7.0",
+    ),
+    "stages/*/over": ("  - id: data\n", "  - id: data\n    over: part\n", "0.7.0"),
+    "metric_collectors": (
+        "id: t\n",
+        "id: t\nmetric_collectors:\n  - id: m\n    inputs: [counts]\n    outputs: []\n"
+        "    repository: {url: https://example.org/m, commit: abc}\n",
+        "0.8.0",
+    ),
+}
+
+
+def _gate_errors(validator, text, gate):
+    """The messages of ``gate`` among the schema errors of the plan."""
+    found = validator.iter_errors(yaml.safe_load(text))
+    return [e.message for e in found if e.schema.get("errorMessage") == gate.message]
+
+
+@pytest.mark.short
+def test_every_gate_has_a_case():
+    assert {gate.path for gate in GATES} == set(GATED)
+
+
+@pytest.mark.short
+@pytest.mark.parametrize("gate", GATES, ids=lambda gate: gate.path)
+def test_marks_a_field_the_api_version_of_the_plan_does_not_have(
+    gate, schema, tmp_path
+):
+    old, new, closed = GATED[gate.path]
+    assert old in GOOD and not gate.open_at(models.APIVersion(closed))
+    used = GOOD.replace(old, new)
+    validator = Draft7Validator(schema)
+    plan = tmp_path / "plan.yaml"
+    for version in models.APIVersion:
+        text = used.replace("api_version: 0.8.0", f"api_version: {version.value}")
+        plan.write_text(text)
+        codes = {d.code for d in lint_plan(plan) if d.is_error}
+        marked = bool(_gate_errors(validator, text, gate))
+        assert marked == (not gate.open_at(version)), version
+        # ob rejects it too: the schema reports no false error.
+        if marked:
+            assert codes, version
+        if version.value == closed:
+            assert codes & {"requires-api-version", "removed"}
+
+
+@pytest.mark.short
+def test_a_plan_without_api_version_has_the_default_of_the_model(schema):
+    default = models.Benchmark.model_fields["api_version"].default
+    validator = Draft7Validator(schema)
+    text = GOOD.replace("api_version: 0.8.0\n", "")
+    for gate in GATES:
+        old, new, _ = GATED[gate.path]
+        marked = bool(_gate_errors(validator, text.replace(old, new), gate))
+        assert marked == (not gate.open_at(default)), gate.path
+
+
+@pytest.mark.short
+@pytest.mark.parametrize("version", models.APIVersion, ids=lambda v: v.value)
+def test_schema_of_one_api_version_checks_every_plan_as_that_version(version):
+    """Whatever `api_version` the plan declares, or none."""
+    schema = plan_json_schema(version)
+    Draft7Validator.check_schema(schema)
+    validator = Draft7Validator(schema)
+    for gate in GATES:
+        old, new, _ = GATED[gate.path]
+        for declared in ("api_version: 0.8.0\n", "api_version: 0.4.0\n", ""):
+            text = GOOD.replace(old, new).replace("api_version: 0.8.0\n", declared)
+            marked = bool(_gate_errors(validator, text, gate))
+            assert marked == (not gate.open_at(version)), (gate.path, declared)
+
+
+@pytest.mark.short
+def test_an_empty_gated_field_is_no_error(errors, tmp_path):
+    """ob checks whether the field is used, not whether it is written."""
+    text = GOOD.replace("api_version: 0.8.0", "api_version: 0.8.0\nmetric_collectors:")
+    text = text.replace("  - id: data\n", "  - id: data\n    over:\n    provides: []\n")
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(text)
+    assert not [d.message for d in lint_plan(plan) if d.is_error]
+    assert errors(text) == []
+
+
+@pytest.mark.short
+def test_every_field_that_says_it_requires_an_api_version_has_a_gate(schema):
+    said = set()
+    for name, definition in schema["definitions"].items():
+        for field, prop in definition.get("properties", {}).items():
+            found = re.search(
+                r"Requires api_version \u2265 ([0-9]+(?:\.[0-9]+)*)",
+                prop.get("description", ""),
+            )
+            if found:
+                said.add((field, found.group(1)))
+    gated = {
+        (gate.path.rsplit("/", 1)[-1], gate.since.value) for gate in GATES if gate.since
+    }
+    assert said and said <= gated, sorted(said - gated)
+    assert Gate("a/b", removed=models.APIVersion.V0_8_0).message.startswith("`b` was")
+
+
 FULL = """\
 id: t
 name: n
 description: d
-version: 1.0
+version: "1.0"
 benchmarker: me
 authors: [me]
 api_version: 0.7.0
@@ -256,7 +403,7 @@ stages:
 SUBSTITUTES = [None, 7, 1.5, "word", True, [], ["a"], {}, {"a": "b"}, [{"a": "b"}]]
 
 #: Where ob converts any value to a string, or reads a boolean as 1.
-LENIENT_IN_OB = ("commit", "values", "resources")
+LENIENT_IN_OB = ("version", "commit", "values", "resources")
 
 
 def _paths(node, at=()):
