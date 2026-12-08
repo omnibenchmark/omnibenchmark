@@ -551,3 +551,28 @@ def test_each_call_returns_its_own_copy(schema):
     plan_json_schema()["properties"]["id"]["type"] = "changed"
     plan_json_schema()["definitions"]["Stage"]["patternProperties"]["^x-"] = False
     assert plan_json_schema() == schema
+
+
+@pytest.mark.short
+def test_a_gate_adds_no_key_to_completion():
+    """An editor completes the keys of every schema that applies.
+
+    A gate names keys only to close them: each is marked so that it is not
+    offered a second time, or offered where the version does not have it.
+    """
+
+    def keys(node):
+        if isinstance(node, dict):
+            for name, child in node.get("properties", {}).items():
+                yield name, child
+                yield from keys(child)
+            for key in ("items", "then"):
+                yield from keys(node.get(key))
+
+    gated = [
+        (name, child)
+        for rule in plan_json_schema()["allOf"]
+        for name, child in keys(rule.get("then"))
+    ]
+    assert gated
+    assert [name for name, child in gated if not child.get("doNotSuggest")] == []

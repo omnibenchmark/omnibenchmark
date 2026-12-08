@@ -140,13 +140,19 @@ def _closed(gate: Gate) -> Dict[str, Any]:
     """The plan, with the field of ``gate`` left empty.
 
     ``enum`` and not ``maxItems``, so that editors show ``errorMessage``.
+    ``doNotSuggest`` on each key of the path: an editor completes the keys of
+    every schema that applies, and would offer these a second time, or offer
+    the very field that is closed.
     """
     schema: Dict[str, Any] = {
         "enum": [None] if gate.null_only else [None, [], {}, ""],
         "errorMessage": gate.message,
     }
     for key in reversed(gate.path.split("/")):
-        schema = {"items": schema} if key == "*" else {"properties": {key: schema}}
+        if key == "*":
+            schema = {"items": schema}
+        else:
+            schema = {"properties": {key: {**schema, "doNotSuggest": True}}}
     return schema
 
 
