@@ -2,7 +2,6 @@
 
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Optional, Set, Tuple
 
@@ -23,6 +22,8 @@ from omnibenchmark.core.validate import ValidationResult, format_validation_resu
 from omnibenchmark.logging import logger
 from omnibenchmark.model.diagnostics import CODES
 from omnibenchmark.model.validation import BenchmarkParseError
+
+from .plan_input import plan_input
 
 
 def format_pydantic_errors(e: PydanticValidationError) -> str:
@@ -140,18 +141,7 @@ def validate_plan(
     """
     from omnibenchmark.core.lint import lint_plan
 
-    content = None
-    if stdin_filename:
-        if benchmark not in (None, "-"):
-            raise click.UsageError("Give BENCHMARK or --stdin-filename, not both.")
-        benchmark = stdin_filename
-        content = sys.stdin.buffer.read()
-    elif benchmark is None:
-        raise click.UsageError("Missing argument 'BENCHMARK'.")
-    elif not Path(benchmark).exists():
-        raise click.BadParameter(
-            f"Path '{benchmark}' does not exist.", param_hint="'BENCHMARK'"
-        )
+    benchmark, content = plan_input(benchmark, stdin_filename)
 
     if not (benchmark.endswith(".yaml") or benchmark.endswith(".yml")):
         raise click.UsageError(

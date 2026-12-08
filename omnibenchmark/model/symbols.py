@@ -9,7 +9,8 @@ that ``ob validate plan`` rejects: an editor asks while the plan is half
 written. The text must be valid YAML.
 """
 
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .diagnostics import SourceMap, Span, load_yaml_with_source_map
 
@@ -20,13 +21,68 @@ SYMBOLS_VERSION = 1
 KINDS = ("environment", "stage", "module", "output", "label", "capture")
 
 
-def _mapping(value: Any) -> Dict[Any, Any]:
-    return value if isinstance(value, dict) else {}
+@dataclass(frozen=True)
+class Rule:
+    """Where the plan declares or names an id of one kind.
+
+    ``where`` is a path into the plan, its parts joined by ``/``: a name is a
+    key of a mapping, ``*`` every item of a list, and a last part ``{key}``
+    every key of a mapping, for ids that are keys. A path that ends at a list
+    means each of its items. A field that takes two shapes has a rule for
+    each: one that does not fit what the plan holds finds nothing.
+
+    ``detail`` names the fields beside a declared id that say what it is, the
+    first one set; a dot goes into a mapping.
+    """
+
+    kind: str
+    where: str
+    declares: bool = False
+    detail: Tuple[str, ...] = ()
 
 
-def _items(value: Any) -> Iterator[Tuple[int, Any]]:
-    """The items of a list with their index; nothing for another value."""
-    return enumerate(value) if isinstance(value, list) else iter(())
+#: Every place of an id in a plan. A field that takes an id gets a line here.
+RULES: Tuple[Rule, ...] = (
+    Rule(
+        "environment",
+        "software_environments/{key}",
+        declares=True,
+        detail=("description", "conda", "apptainer", "easyconfig", "envmodule"),
+    ),
+    Rule(
+        "environment",
+        "software_environments/*/id",
+        declares=True,
+        detail=("description", "conda", "apptainer", "easyconfig", "envmodule"),
+    ),
+    Rule("environment", "validators/env"),
+    Rule("stage", "stages/*/id", declares=True, detail=("name",)),
+    Rule("label", "stages/*/provides", declares=True),
+    # `inputs: [a, b]`, or the older `inputs: [{entries: [a, b]}]`.
+    Rule("output", "stages/*/inputs"),
+    Rule("output", "stages/*/inputs/*/entries"),
+    # `gather` is one mapping or a list of them.
+    Rule("output", "stages/*/gather/from"),
+    Rule("output", "stages/*/gather/*/from"),
+    Rule("stage", "stages/*/gather/group_by"),
+    Rule("stage", "stages/*/gather/*/group_by"),
+    Rule("capture", "stages/*/over"),
+    Rule(
+        "module",
+        "stages/*/modules/*/id",
+        declares=True,
+        detail=("name", "repository.url"),
+    ),
+    Rule("environment", "stages/*/modules/*/software_environment"),
+    Rule("module", "stages/*/modules/*/exclude"),
+    Rule("label", "stages/*/modules/*/provides/{key}"),
+    Rule("label", "stages/*/modules/*/requires/{key}"),
+    Rule("output", "stages/*/outputs/*/id", declares=True, detail=("path",)),
+    Rule("capture", "stages/*/outputs/*/foreach", declares=True),
+)
+
+_EACH = "*"
+_KEYS = "{key}"
 
 
 def _text(value: Any) -> Optional[str]:
@@ -34,6 +90,17 @@ def _text(value: Any) -> Optional[str]:
     if value is None or isinstance(value, (dict, list)):
         return None
     return str(value)
+
+
+def _detail(fields: Any, names: Tuple[str, ...]) -> Optional[str]:
+    """The first of the fields ``names`` that ``fields`` sets."""
+    for name in names:
+        value = fields
+        for part in name.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if _text(value):
+            return _text(value)
+    return None
 
 
 class _Collector:
@@ -53,130 +120,70 @@ class _Collector:
             return None
         return span.around(text) or span
 
-    def _entry(
-        self, kind: str, name: Optional[str], path: str, span: Optional[Span]
-    ) -> Optional[Dict[str, Any]]:
-        if not name or span is None:
-            return None
-        return {"kind": kind, "id": name, "path": path, "range": span.to_dict()}
-
-    def declare(
+    def _add(
         self,
-        kind: str,
+        rule: Rule,
         name: Any,
         path: str,
-        container: Optional[str] = None,
-        detail: Optional[str] = None,
+        beside: Any,
+        stage: Optional[str],
         key: bool = False,
     ) -> None:
-        """``name`` is declared at ``path``: by its key if ``key``."""
+        """``name``, at ``path`` or the key there, is an id of ``rule``."""
         span = self._span(path, key)
-        entry = self._entry(kind, _text(name), path, span)
-        if entry is not None:
-            self.symbols.append({**entry, "container": container, "detail": detail})
-
-    def use(self, kind: str, name: Any, path: str, key: bool = False) -> None:
-        """``path`` names the ``kind`` called ``name``."""
-        span = self._span(path, key)
-        entry = self._entry(kind, _text(name), path, span)
-        if entry is not None:
+        if not _text(name) or span is None:
+            return
+        entry = {
+            "kind": rule.kind,
+            "id": _text(name),
+            "path": path,
+            "range": span.to_dict(),
+        }
+        if rule.declares:
+            entry["container"] = stage
+            entry["detail"] = _detail(beside, rule.detail)
+            self.symbols.append(entry)
+        else:
             self.references.append(entry)
 
-    def use_each(self, kind: str, value: Any, path: str) -> None:
-        """``value`` is one id or a list of them."""
-        if isinstance(value, list):
-            for index, item in _items(value):
-                self.use(kind, item, f"{path}[{index}]")
-        else:
-            self.use(kind, value, path)
+    def follow(
+        self,
+        rule: Rule,
+        parts: Sequence[str],
+        value: Any,
+        path: str = "",
+        beside: Any = None,
+        stage: Optional[str] = None,
+    ) -> None:
+        """Go down ``parts`` from ``value``, which is at ``path``.
 
-
-def _environments(found: _Collector, value: Any) -> None:
-    def detail(environment: Any) -> Optional[str]:
-        fields = _mapping(environment)
-        for field in ("description", "conda", "apptainer", "easyconfig", "envmodule"):
-            if _text(fields.get(field)):
-                return _text(fields[field])
-        return None
-
-    base = "software_environments"
-    if isinstance(value, dict):
-        for name, environment in value.items():
-            found.declare(
-                "environment",
-                name,
-                f"{base}.{name}",
-                detail=detail(environment),
-                key=True,
-            )
-    for index, environment in _items(value):
-        found.declare(
-            "environment",
-            _mapping(environment).get("id"),
-            f"{base}[{index}].id",
-            detail=detail(environment),
-        )
-
-
-def _gather(found: _Collector, value: Any, path: str) -> None:
-    specs = [(path, value)] if isinstance(value, dict) else []
-    specs += [(f"{path}[{index}]", spec) for index, spec in _items(value)]
-    for at, spec in specs:
-        fields = _mapping(spec)
-        found.use_each("output", fields.get("from"), f"{at}.from")
-        found.use("stage", fields.get("group_by"), f"{at}.group_by")
-
-
-def _module(found: _Collector, module: Any, path: str, stage: Optional[str]) -> None:
-    fields = _mapping(module)
-    repository = _mapping(fields.get("repository"))
-    found.declare(
-        "module",
-        fields.get("id"),
-        f"{path}.id",
-        container=stage,
-        detail=_text(fields.get("name")) or _text(repository.get("url")),
-    )
-    found.use(
-        "environment",
-        fields.get("software_environment"),
-        f"{path}.software_environment",
-    )
-    for index, other in _items(fields.get("exclude")):
-        found.use("module", other, f"{path}.exclude[{index}]")
-    for field in ("provides", "requires"):
-        for label in _mapping(fields.get(field)):
-            found.use("label", label, f"{path}.{field}.{label}", key=True)
-
-
-def _stage(found: _Collector, stage: Any, path: str) -> None:
-    fields = _mapping(stage)
-    name = _text(fields.get("id"))
-    found.declare("stage", name, f"{path}.id", detail=_text(fields.get("name")))
-    for index, label in _items(fields.get("provides")):
-        found.declare("label", label, f"{path}.provides[{index}]", container=name)
-    # `inputs: [a, b]`, or the older `inputs: [{entries: [a, b]}]`.
-    for index, item in _items(fields.get("inputs")):
-        at = f"{path}.inputs[{index}]"
-        if isinstance(item, dict):
-            found.use_each("output", item.get("entries"), f"{at}.entries")
-        else:
-            found.use("output", item, at)
-    _gather(found, fields.get("gather"), f"{path}.gather")
-    found.use("capture", fields.get("over"), f"{path}.over")
-    for index, module in _items(fields.get("modules")):
-        _module(found, module, f"{path}.modules[{index}]", name)
-    for index, output in _items(fields.get("outputs")):
-        at = f"{path}.outputs[{index}]"
-        out = _mapping(output)
-        found.declare(
-            "output",
-            out.get("id"),
-            f"{at}.id",
-            container=name,
-            detail=_text(out.get("path")),
-        )
-        found.declare("capture", out.get("foreach"), f"{at}.foreach", container=name)
+        ``beside`` is the mapping the value is a field of, and ``stage`` the
+        id of the stage it is in.
+        """
+        if not parts:
+            if isinstance(value, list):
+                for index, item in enumerate(value):
+                    self._add(rule, item, f"{path}[{index}]", beside, stage)
+            else:
+                self._add(rule, value, path, beside, stage)
+            return
+        part, rest = parts[0], parts[1:]
+        if part == _KEYS:
+            if isinstance(value, dict):
+                for name, fields in value.items():
+                    self._add(rule, name, f"{path}.{name}", fields, stage, key=True)
+        elif part == _EACH:
+            if isinstance(value, list):
+                for index, item in enumerate(value):
+                    inside = stage
+                    if path == "stages" and isinstance(item, dict):
+                        inside = _text(item.get("id"))
+                    # A stage is not inside itself.
+                    of = None if rest == ["id"] and path == "stages" else inside
+                    self.follow(rule, rest, item, f"{path}[{index}]", item, of)
+        elif isinstance(value, dict) and part in value:
+            at = f"{path}.{part}" if path else part
+            self.follow(rule, rest, value[part], at, value, stage)
 
 
 def plan_symbols(text: str) -> Dict[str, Any]:
@@ -196,13 +203,8 @@ def plan_symbols(text: str) -> Dict[str, Any]:
     """
     data, source_map = load_yaml_with_source_map(text)
     found = _Collector(source_map)
-    plan = _mapping(data)
-    _environments(found, plan.get("software_environments"))
-    for index, stage in _items(plan.get("stages")):
-        _stage(found, stage, f"stages[{index}]")
-    found.use(
-        "environment", _mapping(plan.get("validators")).get("env"), "validators.env"
-    )
+    for rule in RULES:
+        found.follow(rule, rule.where.split("/"), data)
 
     def in_text_order(entry: Dict[str, Any]) -> Tuple[int, int]:
         return entry["range"]["line"], entry["range"]["column"]
@@ -212,3 +214,16 @@ def plan_symbols(text: str) -> Dict[str, Any]:
         "symbols": sorted(found.symbols, key=in_text_order),
         "references": sorted(found.references, key=in_text_order),
     }
+
+
+def symbol_lines(found: Dict[str, Any], file: str) -> List[str]:
+    """What ``plan_symbols`` found, a line each: ``file:line:column: ...``."""
+    lines = []
+    for verb, entries in (("declares", "symbols"), ("names", "references")):
+        for entry in found[entries]:
+            where = entry["range"]
+            lines.append(
+                f"{file}:{where['line']}:{where['column']}: "
+                f"{verb} {entry['kind']} {entry['id']}"
+            )
+    return lines

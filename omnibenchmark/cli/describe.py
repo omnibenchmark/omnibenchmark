@@ -8,6 +8,7 @@ from typing import Any, List, Optional
 
 import click
 import json
+import yaml
 
 from jinja2 import Environment, FileSystemLoader
 from pathlib import Path
@@ -18,9 +19,11 @@ from omnibenchmark.core import BenchmarkExecution
 from omnibenchmark.constants import STATUS_REPORT_FILE
 from omnibenchmark.dag import get_node_attributes
 from omnibenchmark.model.benchmark import Benchmark
+from omnibenchmark.model.symbols import plan_symbols, symbol_lines
 
 from omnibenchmark.logging import logger
 from .debug import add_debug_option
+from .plan_input import plan_input
 
 
 def _rows_to_html_table(
@@ -116,24 +119,21 @@ def describe_plan(benchmark, as_json, symbols, stdin_filename):
 
     BENCHMARK: Path to benchmark YAML file.
     """
-    if stdin_filename:
-        if not symbols:
-            raise click.UsageError("--stdin-filename needs --symbols.")
-        if benchmark not in (None, "-"):
-            raise click.UsageError("Give BENCHMARK or --stdin-filename, not both.")
-        benchmark = stdin_filename
-        text = sys.stdin.buffer.read().decode("utf-8")
-    elif benchmark is None:
-        raise click.UsageError("Missing argument 'BENCHMARK'.")
-    elif not Path(benchmark).exists():
-        raise click.BadParameter(
-            f"Path '{benchmark}' does not exist.", param_hint="'BENCHMARK'"
-        )
-    else:
-        text = None
+    if stdin_filename and not symbols:
+        raise click.UsageError("--stdin-filename needs --symbols.")
+    benchmark, content = plan_input(benchmark, stdin_filename)
 
     if symbols:
-        _print_symbols(benchmark, text, as_json)
+        try:
+            content = Path(benchmark).read_bytes() if content is None else content
+            found = plan_symbols(content.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+            raise click.ClickException(f"Failed to read {benchmark}: {e}")
+        lines = (
+            [json.dumps(found, indent=2)] if as_json else symbol_lines(found, benchmark)
+        )
+        for line in lines:
+            click.echo(line)
         return
 
     try:
@@ -155,30 +155,6 @@ def describe_plan(benchmark, as_json, symbols, stdin_filename):
         return
     for k, v in info.items():
         click.echo(f"{k}: {'' if v is None else v}")
-
-
-def _print_symbols(benchmark: str, text: Optional[str], as_json: bool) -> None:
-    """Print the symbols of the plan at ``benchmark``, or of ``text`` if given."""
-    import yaml
-
-    from omnibenchmark.model.symbols import plan_symbols
-
-    try:
-        if text is None:
-            text = Path(benchmark).read_text(encoding="utf-8")
-        found = plan_symbols(text)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
-        raise click.ClickException(f"Failed to read {benchmark}: {e}")
-    if as_json:
-        click.echo(json.dumps(found, indent=2))
-        return
-    for title, entries in (("declares", "symbols"), ("names", "references")):
-        for entry in found[entries]:
-            where = entry["range"]
-            click.echo(
-                f"{benchmark}:{where['line']}:{where['column']}: "
-                f"{title} {entry['kind']} {entry['id']}"
-            )
 
 
 @add_debug_option
