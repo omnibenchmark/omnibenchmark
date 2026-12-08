@@ -10,7 +10,8 @@ nav:
   - Philosophy: philosophy.md
   - Tutorials: tutorial.md
   - How-to guides: howto.md
-  - Editor support: editor-support.md
+  - For developers:
+    - Editor support: editor-support.md
   - Reference:
     - Spec Reference: spec-reference.md
     - API versions: api-versions.md
