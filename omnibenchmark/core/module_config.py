@@ -96,17 +96,30 @@ def lint_module_config(
     return diagnostics
 
 
-def load_module_config(module_dir: Path) -> ModuleConfig:
-    """The configuration of the module in ``module_dir``.
+def load_module_config(
+    module_dir: Path, entrypoint: Optional[str] = None
+) -> ModuleConfig:
+    """The configuration of the module in ``module_dir``, to run ``entrypoint``.
 
     Raises ``FileNotFoundError`` when the module has no ``omnibenchmark.yaml``
-    and ``ModuleConfigError`` when the file cannot be used. Scripts are not
-    looked for: the caller knows which entrypoint it runs.
+    and ``ModuleConfigError`` when the file cannot be used. A module is
+    someone else's repository at a pinned commit, so only what stands in the
+    way of the run counts: the file as a whole, and ``entrypoint``. Another
+    entrypoint that cannot be run is left out of the result, as is every one
+    of them when ``entrypoint`` is None. ``ob validate module`` reports those.
+    Scripts are not looked for.
     """
     file = module_dir / MODULE_CONFIG_FILE
     if not file.is_file():
         raise FileNotFoundError(file)
-    diagnostics = lint_module_config(file, check_files=False)
-    if any(d.is_error for d in diagnostics):
-        raise ModuleConfigError(diagnostics)
-    return ModuleConfig.from_data(yaml.safe_load(file.read_text(encoding="utf-8")))
+    wanted = f"entrypoints.{entrypoint}"
+    errors = [
+        d
+        for d in lint_module_config(file, check_files=False)
+        if d.is_error
+        and (not (d.path or "").startswith("entrypoints.") or d.path == wanted)
+    ]
+    if errors:
+        raise ModuleConfigError(errors)
+    data = yaml.safe_load(file.read_text(encoding="utf-8"))
+    return ModuleConfig.from_data(data)

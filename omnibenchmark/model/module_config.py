@@ -67,9 +67,18 @@ class ModuleConfig(BaseModel):
 
         Reads `entrypoints` alone. The other keys are not ours to judge: YAML
         reads a bare `on:` or `123:` as a key that is no string, which a
-        model that kept them would refuse.
+        model that kept them would refuse. An entrypoint that cannot be run
+        is left out: whether that matters depends on which one is asked for.
         """
-        return cls(entrypoints=data["entrypoints"])
+        return cls(
+            entrypoints={
+                name: value
+                for name, value in data["entrypoints"].items()
+                if isinstance(name, str)
+                and isinstance(value, str)
+                and entrypoint_script(value) is not None
+            }
+        )
 
     def script(self, entrypoint: str) -> Optional[str]:
         """The script of an entrypoint: its last word, after any launcher."""
@@ -81,7 +90,12 @@ class ModuleConfigError(ValueError):
 
     def __init__(self, diagnostics: List[Diagnostic]) -> None:
         self.diagnostics = [d for d in diagnostics if d.is_error]
-        super().__init__(" ".join(d.message for d in self.diagnostics))
+        super().__init__(
+            " ".join(
+                (f"Line {d.span.line}: " if d.span else "") + d.message
+                for d in self.diagnostics
+            )
+        )
 
 
 def entrypoint_script(value: str) -> Optional[str]:

@@ -10,10 +10,8 @@ from omnibenchmark.cli.validate import (
     validate_plan,
     validate_module,
     _format_warning_message,
-    _convert_validation_result,
 )
 from omnibenchmark.core.metadata import (
-    ValidationResult as MetadataValidationResult,
     ValidationIssue,
     ValidationSeverity,
 )
@@ -412,107 +410,6 @@ class TestFormatWarningMessage:
 
         assert "line 42:" in result
         assert "[WARN]" in result
-
-
-class TestConvertValidationResult:
-    """Unit tests for _convert_validation_result function."""
-
-    def test_convert_validation_result_basic(self):
-        """Test basic conversion of validation result."""
-        core_result = MetadataValidationResult()
-        error_issue = ValidationIssue(
-            issue_type="test_error",
-            severity=ValidationSeverity.ERROR,
-            path="test.txt",
-            module_id="test_module",
-            message="Test error",
-        )
-        warning_issue = ValidationIssue(
-            issue_type="test_warning",
-            severity=ValidationSeverity.WARNING,
-            path="test.txt",
-            module_id="test_module",
-            message="Test warning",
-        )
-        core_result.add_issue(error_issue)
-        core_result.add_issue(warning_issue)
-
-        file_contents = {
-            "citation": "cff-version: 1.2.0\ntitle: Test",
-            "license": "MIT License",
-            "omnibenchmark": "name: test\nversion: '1.0'",
-        }
-
-        result = _convert_validation_result(
-            module_id="test_module",
-            core_result=core_result,
-            repo_url="https://github.com/user/repo",
-            commit_hash="abc123",
-            local_repo_exists=True,
-            file_contents=file_contents,
-        )
-
-        assert result.repository_url == "https://github.com/user/repo"
-        assert result.commit_hash == "abc123"
-        assert result.local_repo_exists is True
-        assert result.citation_file_exists is True
-        assert result.license_file_exists is True
-        assert result.omnibenchmark_yaml_exists is True
-        assert len(result.validation_errors) == 1
-        assert len(result.validation_warnings) == 1
-        assert "Test error" in result.validation_errors[0]
-        assert "Test warning" in result.validation_warnings[0]
-
-    def test_convert_validation_result_no_core_result(self):
-        """Test conversion with no core result."""
-        result = _convert_validation_result(
-            module_id="test_module", core_result=None, file_contents={}
-        )
-
-        assert len(result.validation_errors) == 0
-        assert len(result.validation_warnings) == 0
-
-    @pytest.mark.skip(reason="Needs API fixes for ValidationResult classes")
-    def test_convert_validation_result_invalid_citation(self):
-        """Test conversion with invalid citation content."""
-        core_result = MetadataValidationResult()
-
-        file_contents = {"citation": "invalid: yaml: [", "license": "MIT License"}
-
-        result = _convert_validation_result(
-            module_id="test_module",
-            core_result=core_result,
-            file_contents=file_contents,
-        )
-
-        assert result.citation_file_valid is False
-        assert result.citation_data is None
-
-    def test_convert_validation_result_valid_citation_with_license(self):
-        """Test conversion with valid citation containing license."""
-        core_result = MetadataValidationResult()
-
-        citation_yaml = """
-cff-version: 1.2.0
-title: Test Module
-authors:
-  - family-names: Doe
-    given-names: John
-license: MIT
-"""
-
-        file_contents = {"citation": citation_yaml, "license": "MIT License"}
-
-        result = _convert_validation_result(
-            module_id="test_module",
-            core_result=core_result,
-            file_contents=file_contents,
-        )
-
-        assert result.citation_file_valid is True
-        assert result.citation_has_license is True
-        assert result.citation_has_authors is True
-        assert result.citation_license == "MIT"
 
 
 class TestValidateModuleIntegration:

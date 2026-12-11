@@ -725,11 +725,40 @@ class TestIdsThatUsedToPassSilently:
             == "sise"
         )
 
-    @pytest.mark.parametrize("label", ["name", "dataset", "data"])
-    def test_requires_may_name_a_builtin_or_a_stage(self, tmp_path, label):
+    @pytest.mark.parametrize("label", ["name", "dataset"])
+    def test_requires_may_name_a_builtin(self, tmp_path, label):
         ok = GATED.replace("requires: {size: small}", f"requires: {{{label}: d}}")
         result, diagnostics = _diagnostics(tmp_path, ok)
-        assert [d for d in diagnostics if d["code"] == "unknown-label"] == []
+        assert result.exit_code == 0 and diagnostics == []
+
+    def test_requires_on_a_stage_no_gather_groups_by(self, tmp_path):
+        bad = GATED.replace("requires: {size: small}", "requires: {data: d}")
+        result, [d] = _diagnostics(tmp_path, bad)
+        assert result.exit_code == 1
+        assert d["code"] == "unknown-label" and d["suggestion"] is None
+        assert "only below a gather with `group_by: data`" in d["message"]
+
+    def test_requires_may_name_the_stage_a_gather_groups_by(self, tmp_path):
+        ok = (
+            GATED.replace("0.7.0", "0.8.0")
+            + """\
+  - id: summary
+    gather: [{from: res, group_by: data}]
+    modules:
+      - {id: s, software_environment: host, repository: {url: https://example.org/r, commit: abc}}
+    outputs:
+      - {id: table, path: "{module.id}.json"}
+  - id: plot
+    inputs: [table]
+    modules:
+      - {id: p, software_environment: host, repository: {url: https://example.org/r, commit: abc}, requires: {data: d}}
+    outputs:
+      - {id: fig, path: "{module.id}.json"}
+"""
+        )
+        result, diagnostics = _diagnostics(tmp_path, ok)
+        assert result.exit_code == 0, diagnostics
+        assert diagnostics == []
 
     def test_exclude_naming_no_module_is_a_warning(self, tmp_path):
         bad = GATED.replace("exclude: [e]", "exclude: [ee, data]")

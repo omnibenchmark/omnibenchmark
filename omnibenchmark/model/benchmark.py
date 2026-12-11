@@ -1999,30 +1999,46 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                         )
 
         # A `requires` key must be a label some node can carry: one a stage
-        # declares in `provides`, a builtin (`name`, `dataset`), or a stage id,
-        # which a gather binds as its group key (010 §3.3). Any other key
-        # matches no lineage, so the module would be pruned everywhere with
-        # no diagnostic. See 008 §2 (no silent absence).
+        # declares in `provides`, a builtin (`name`, `dataset`), or the stage
+        # a gather groups by, which the gather binds as its group key (010
+        # §3.3). Any other key matches no lineage, so the module would be
+        # pruned everywhere with no diagnostic. See 008 §2 (no silent
+        # absence).
+        group_keys = {
+            spec.group_by
+            for stage in self.stages
+            for spec in stage.gather or []
+            if spec.group_by
+        }
         known_labels = (
             {label for stage in self.stages for label in stage.provides or []}
             | _RESERVED_PROVIDES_LABELS
-            | set(stage_ids)
+            | group_keys
         )
         for i, stage in enumerate(self.stages):
             for j, module in enumerate(stage.modules):
                 for label in module.requires or {}:
                     if label in known_labels:
                         continue
-                    fail(
-                        f"Module '{module.id}' requires label '{label}', "
-                        f"which no stage declares in `provides`"
+                    why = (
+                        f"'{label}' is a stage, and a stage id is a label "
+                        f"only below a gather with `group_by: {label}`"
+                        if label in stage_ids
+                        else "which no stage declares in `provides`"
                         + did_you_mean(label, sorted(known_labels))
-                        + ". The module would run on no lineage.",
+                    )
+                    fail(
+                        f"Module '{module.id}' requires label '{label}': "
+                        f"{why}. The module would run on no lineage.",
                         f"stages[{i}].modules[{j}].requires",
                         token=label,
                         key=True,
                         code="unknown-label",
-                        suggestion=closest(label, sorted(known_labels)),
+                        suggestion=(
+                            None
+                            if label in stage_ids
+                            else closest(label, sorted(known_labels))
+                        ),
                     )
 
         # An `exclude` entry is a module id. Any other entry prunes nothing,

@@ -739,7 +739,7 @@ class ModuleResolver:
         """
         yaml_path = module_dir / MODULE_CONFIG_FILE
         try:
-            config = load_module_config(module_dir)
+            config = load_module_config(module_dir, entrypoint_key)
         except FileNotFoundError:
             legacy = ""
             if (module_dir / "config.cfg").exists():

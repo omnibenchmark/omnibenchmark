@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import List, Optional, Set, Tuple
 
 import click
-import yaml
 from pydantic import ValidationError as PydanticValidationError
 
 from omnibenchmark.core.metadata import (
@@ -18,7 +17,6 @@ from omnibenchmark.core.repository_utils import (
     RepositoryManager,
     cleanup_temp_repositories,
 )
-from omnibenchmark.core.validate import ValidationResult
 from omnibenchmark.logging import logger
 from omnibenchmark.model.diagnostics import CODES, Diagnostic, Severity
 from omnibenchmark.model.validation import BenchmarkParseError
@@ -310,8 +308,6 @@ def _module_metadata_diagnostics(module_dir: Path) -> List[Diagnostic]:
                 module_id=module_dir.name,
                 citation_content=file_contents.get("citation"),
                 license_content=file_contents.get("license"),
-                # Checked with its lines by lint_module_config.
-                omnibenchmark_content=None,
                 files_present=files_present,
                 warn_mode=True,
                 base_path=str(module_dir),
@@ -388,50 +384,3 @@ def _format_warning_message(message: str, line: Optional[int] = None) -> str:
     line_info = f" line {line}:" if line else ""
 
     return f"{yellow}[WARN]{reset}{line_info} {message}"
-
-
-def _convert_validation_result(
-    module_id: str,
-    core_result,
-    repo_url: Optional[str] = None,
-    commit_hash: Optional[str] = None,
-    local_repo_exists: bool = False,
-    file_contents: Optional[dict] = None,
-) -> ValidationResult:
-    """Convert validation_core result to ValidationResult format."""
-    result = ValidationResult(module_id)
-
-    # Basic info
-    result.repository_url = repo_url
-    result.commit_hash = commit_hash
-    result.local_repo_exists = local_repo_exists
-
-    # File existence
-    if file_contents:
-        result.citation_file_exists = file_contents.get("citation") is not None
-        result.license_file_exists = file_contents.get("license") is not None
-        result.omnibenchmark_yaml_exists = (
-            file_contents.get("omnibenchmark") is not None
-        )
-
-    # Extract citation information
-    if file_contents and file_contents.get("citation"):
-        try:
-            citation_data = yaml.safe_load(file_contents["citation"])
-            if isinstance(citation_data, dict):
-                result.citation_data = citation_data
-                result.citation_file_valid = True
-                result.citation_license = citation_data.get("license")
-                result.citation_has_license = bool(citation_data.get("license"))
-                result.citation_has_authors = bool(citation_data.get("authors"))
-        except Exception:
-            result.citation_file_valid = False
-
-    # Convert errors and warnings
-    if core_result:
-        for error in core_result.errors:
-            result.add_error(error.message)
-        for warning in core_result.warnings:
-            result.add_warning(warning.message)
-
-    return result

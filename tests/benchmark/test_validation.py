@@ -91,7 +91,6 @@ output_formats:
         module_id="test_module",
         citation_content=citation_content,
         license_content=license_content,
-        omnibenchmark_content=omnibenchmark_content,
         files_present=files_present,
         warn_mode=True,  # Use warn mode to collect all validation results
     )
@@ -154,7 +153,6 @@ invalid: yaml: structure: here
         module_id="test_module",
         citation_content=citation_content,
         license_content=license_content,
-        omnibenchmark_content=omnibenchmark_content,
         files_present=files_present,
         warn_mode=True,
     )
@@ -172,7 +170,6 @@ invalid: yaml: structure: here
         "citation_invalid_license",
         "citation_author_missing_family_name",
         "license_file_empty",
-        "omnibenchmark_yaml_invalid_yaml",
     }
 
     # Should have some of the expected issue types

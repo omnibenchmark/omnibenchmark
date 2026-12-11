@@ -487,6 +487,31 @@ class TestReadEntrypoint:
             resolver._read_entrypoint(tmp_path, "mod1")
         assert expected in str(exc_info.value)
 
+    @pytest.mark.parametrize(
+        "sibling", ["wip:", "2: two.py", "note: ''", "n: 3", "q: 'a \"b'"]
+    )
+    def test_an_entrypoint_the_plan_does_not_use_cannot_stop_the_run(
+        self, resolver, tmp_path, sibling
+    ):
+        """A module is someone else's repository at a pinned commit."""
+        (tmp_path / "omnibenchmark.yaml").write_text(
+            f"entrypoints:\n  default: run.py\n  {sibling}\n"
+        )
+        assert resolver._read_entrypoint(tmp_path, "mod1") == "run.py"
+        assert resolver._list_entrypoints(tmp_path) == ["run.py"]
+
+    def test_the_entrypoint_the_plan_uses_must_be_usable(self, resolver, tmp_path):
+        (tmp_path / "omnibenchmark.yaml").write_text(
+            "entrypoints:\n  default: run.py\n  wip:\n"
+        )
+        with pytest.raises(ValueError, match="Line 3: Entrypoint 'wip' must be"):
+            resolver._read_entrypoint(tmp_path, "mod1", entrypoint_key="wip")
+
+    def test_a_syntax_error_is_reported_with_its_line(self, resolver, tmp_path):
+        (tmp_path / "omnibenchmark.yaml").write_text("entrypoints:\n  default: [\n")
+        with pytest.raises(ValueError, match=r"Line \d+: "):
+            resolver._read_entrypoint(tmp_path, "mod1")
+
     def test_other_top_level_keys_are_left_alone(self, resolver, tmp_path):
         """Other tools keep their own keys in the file."""
         (tmp_path / "omnibenchmark.yaml").write_text(

@@ -14,7 +14,6 @@ from omnibenchmark.core.metadata import (
     validate_citation_cff_data,
     validate_citation_authors,
     validate_citation_license,
-    validate_omnibenchmark_yaml_content,
     validate_license_file_content,
     validate_license_consistency,
     validate_file_structure,
@@ -391,44 +390,6 @@ license: MIT
         assert exc_info.value.issues[0].issue_type == "citation_invalid_license"
 
 
-class TestOmnibenchmarkValidation:
-    """Test omnibenchmark.yaml validation functions."""
-
-    def test_validate_omnibenchmark_yaml_content_valid(self):
-        """Test validation with valid omnibenchmark.yaml content."""
-        content = """
-name: test-software-package
-version: 1.0.0
-description: A comprehensive test software package
-type: method
-stage: preprocessing
-"""
-        ctx = create_validation_context("test_module", warn_mode=True)
-        result, data = validate_omnibenchmark_yaml_content(content, ctx)
-
-        assert result.is_valid()
-        assert data is not None
-        assert data["name"] == "test-software-package"
-
-    def test_validate_omnibenchmark_yaml_content_invalid_yaml(self):
-        """Test validation with invalid YAML in omnibenchmark.yaml."""
-        content = """
-name: test-software-package
-version: 1.0.0
-invalid: yaml: structure: here
-type: method
-"""
-        ctx = create_validation_context("test_module", warn_mode=True)
-        result, data = validate_omnibenchmark_yaml_content(content, ctx)
-
-        assert data is None
-        assert result.has_warnings()  # Should be warnings, not errors
-        assert any(
-            issue.issue_type == "omnibenchmark_yaml_invalid_yaml"
-            for issue in result.warnings
-        )
-
-
 class TestLicenseValidation:
     """Test license validation functions."""
 
@@ -602,16 +563,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
 
-        omnibenchmark_content = """
-entrypoints:
-  default: run.py
-name: test-software-package
-version: 1.0.0
-description: A comprehensive test software package
-type: method
-stage: preprocessing
-"""
-
         files_present = {
             "CITATION.cff": True,
             "LICENSE": True,
@@ -622,7 +573,6 @@ stage: preprocessing
             module_id="test_module",
             citation_content=citation_content,
             license_content=license_content,
-            omnibenchmark_content=omnibenchmark_content,
             files_present=files_present,
             warn_mode=True,
         )

@@ -3,7 +3,6 @@
 from omnibenchmark.core.metadata import (
     validate_citation_cff_content,
     validate_license_file_content,
-    validate_omnibenchmark_yaml_content,
     validate_file_structure,
     validate_license_consistency,
     validate_module_files,
@@ -136,71 +135,6 @@ copies or substantial portions of the Software.
         assert ctx.result.has_warnings()
 
 
-class TestValidateOmnibenchmarkYamlContent:
-    """Unit tests for omnibenchmark.yaml content validation."""
-
-    def test_valid_omnibenchmark_yaml(self):
-        """A file that names its entrypoints is valid; other keys are the module's own."""
-        yaml_content = """
-entrypoints:
-  default: run.py
-name: test_module
-version: "1.0.0"
-"""
-        ctx = create_validation_context("test_module", warn_mode=False)
-        result, data = validate_omnibenchmark_yaml_content(
-            yaml_content, ctx, "omnibenchmark.yaml"
-        )
-
-        assert result.is_valid()
-        assert len(result.errors) == 0
-        assert not result.has_warnings()
-        assert isinstance(data, dict)
-        assert data["entrypoints"] == {"default": "run.py"}
-
-    def test_named_entrypoints_need_no_default(self):
-        """A module may offer named entrypoints only."""
-        ctx = create_validation_context("test_module", warn_mode=False)
-        result, _ = validate_omnibenchmark_yaml_content(
-            "entrypoints:\n  pca: pca.py\n", ctx, "omnibenchmark.yaml"
-        )
-        assert result.is_valid() and not result.has_warnings()
-
-    def test_missing_entrypoints(self):
-        """A file without entrypoints is an error, a warning in warn mode."""
-        yaml_content = 'name: test_module\nversion: "1.0.0"\n'
-        strict = create_validation_context("test_module", warn_mode=False)
-        validate_omnibenchmark_yaml_content(yaml_content, strict, "omnibenchmark.yaml")
-        assert not strict.result.is_valid()
-        assert strict.result.errors[0].issue_type == "omnibenchmark_yaml_missing_field"
-        assert "no `entrypoints` key" in strict.result.errors[0].message
-
-        warn = create_validation_context("test_module", warn_mode=True)
-        validate_omnibenchmark_yaml_content(yaml_content, warn, "omnibenchmark.yaml")
-        assert warn.result.is_valid()  # Valid in warn mode
-        assert warn.result.has_warnings()
-
-    def test_misspelled_entrypoints_is_named(self):
-        ctx = create_validation_context("test_module", warn_mode=False)
-        validate_omnibenchmark_yaml_content(
-            "entrypoint:\n  default: run.py\n", ctx, "omnibenchmark.yaml"
-        )
-        issue = ctx.result.errors[0]
-        assert "perhaps you meant `entrypoints`?" in issue.message
-        assert issue.context["line"] == 1
-
-    def test_empty_omnibenchmark_yaml(self):
-        """Test validation handles empty omnibenchmark.yaml."""
-        ctx = create_validation_context("test_module", warn_mode=True)
-        result, data = validate_omnibenchmark_yaml_content(
-            "", ctx, "omnibenchmark.yaml"
-        )
-
-        assert ctx.result.is_valid()  # Valid in warn mode
-        assert ctx.result.has_warnings()
-        assert data is None
-
-
 class TestValidateFileStructure:
     """Unit tests for file structure validation."""
 
@@ -329,12 +263,6 @@ Copyright (c) 2023 Test Author
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software").
 """
-        omnibenchmark_content = """
-name: test_module
-version: "1.0.0"
-entrypoints:
-  default: script.py
-"""
         files_present = {
             "CITATION.cff": True,
             "LICENSE": True,
@@ -345,7 +273,6 @@ entrypoints:
             module_id="test_module",
             citation_content=citation_content,
             license_content=license_content,
-            omnibenchmark_content=omnibenchmark_content,
             files_present=files_present,
             warn_mode=False,
         )
@@ -371,7 +298,6 @@ title: Test Module
             module_id="test_module",
             citation_content=citation_content,
             license_content=None,
-            omnibenchmark_content=None,
             files_present=files_present,
             warn_mode=True,
         )
@@ -400,7 +326,6 @@ title: Test Module
             module_id="test_module",
             citation_content=citation_content,
             license_content="MIT License",
-            omnibenchmark_content="entrypoints:\n  default: run.py\n",
             files_present=files_present,
             warn_mode=True,
         )

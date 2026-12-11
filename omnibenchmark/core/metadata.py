@@ -12,12 +12,6 @@ import re
 import yaml
 from spdx_license_list import LICENSES
 
-from omnibenchmark.model.diagnostics import from_yaml_error, load_yaml_with_source_map
-from omnibenchmark.model.module_config import check_module_config
-
-#: Issue types that keep the name they had before the diagnostic codes.
-_CONFIG_ISSUE_TYPES = {"yaml-syntax": "invalid_yaml"}
-
 
 class ValidationSeverity(Enum):
     """Severity levels for validation issues."""
@@ -121,8 +115,6 @@ class StrictValidationStrategy(ValidationStrategy):
         # These are naturally warnings regardless of strategy
         warning_types = {
             "citation_author_missing_given_name",
-            "omnibenchmark_yaml_invalid_yaml",
-            "omnibenchmark_yaml_not_object",
             "license_file_no_license_language",
             "license_in_file_but_not_citation",
             "license_in_citation_but_not_file",
@@ -502,47 +494,6 @@ def validate_citation_license(
     return result
 
 
-def validate_omnibenchmark_yaml_content(
-    content: str, ctx: ValidationContext, file_path: str = "omnibenchmark.yaml"
-) -> Tuple[ValidationResult, Optional[Dict[str, Any]]]:
-    """Validate omnibenchmark.yaml file content.
-
-    The rules are those of ``model/module_config.py``, which `ob run` reads
-    the file by. What stops a run is an error also in warn mode.
-    """
-    result = ValidationResult()
-    data: Any = None
-    try:
-        data, source_map = load_yaml_with_source_map(content or "")
-        diagnostics = check_module_config(data, source_map)
-    except yaml.YAMLError as e:
-        diagnostics = [from_yaml_error(e, None)]
-
-    for diagnostic in diagnostics:
-        context = {"line": diagnostic.span.line} if diagnostic.span else {}
-        result.add_issue(
-            ValidationIssue(
-                issue_type="omnibenchmark_yaml_"
-                + _CONFIG_ISSUE_TYPES.get(
-                    diagnostic.code, diagnostic.code.replace("-", "_")
-                ),
-                # Warn mode reports and carries on, as for the other files.
-                severity=(
-                    ValidationSeverity.ERROR
-                    if diagnostic.is_error and not ctx.warn_mode
-                    else ValidationSeverity.WARNING
-                ),
-                path=file_path,
-                module_id=ctx.module_id,
-                message=f"{file_path}: {diagnostic.message}",
-                **context,
-            )
-        )
-
-    ctx.merge_result(result)
-    return result, data if isinstance(data, dict) else None
-
-
 def validate_license_file_content(
     content: str, ctx: ValidationContext, file_path: str = "LICENSE"
 ) -> ValidationResult:
@@ -744,7 +695,6 @@ def validate_module_files(
     module_id: str,
     citation_content: Optional[str] = None,
     license_content: Optional[str] = None,
-    omnibenchmark_content: Optional[str] = None,
     files_present: Optional[Dict[str, bool]] = None,
     warn_mode: bool = False,
     base_path: str = "",
@@ -783,15 +733,6 @@ def validate_module_files(
                 license_content, ctx, "LICENSE"
             )
             ctx.merge_result(license_result)
-
-        # Validate omnibenchmark.yaml
-        if omnibenchmark_content is not None:
-            omnibenchmark_result, omnibenchmark_data = (
-                validate_omnibenchmark_yaml_content(
-                    omnibenchmark_content, ctx, "omnibenchmark.yaml"
-                )
-            )
-            ctx.merge_result(omnibenchmark_result)
 
         # Validate license consistency
         if citation_content is not None and license_content is not None:
