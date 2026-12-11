@@ -55,6 +55,7 @@ CODES: Dict[str, str] = {
     "missing-file": "an environment file or validator script is missing",
     "deprecated": "a deprecated form (warning)",
     "inconsistent-parameters": "parameter items set different keys (warning)",
+    "large-range": "a parameter range expands to many nodes (warning)",
     "warning": "any other warning",
     "internal": "an unexpected error in ob itself",
 }

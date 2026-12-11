@@ -33,7 +33,7 @@ from .diagnostics import (
     locate_all,
     located_warnings,
 )
-from .params import Params
+from .params import Params, expand_ranges
 from .validation import (
     BenchmarkParseError,
     BenchmarkValidator,
@@ -633,6 +633,10 @@ def _legacy_values_message(values: List[str]) -> str:
         if reads_back:
             instead = f"write `{written}` instead"
     return f"`values: [{', '.join(values)}]` is deprecated; {instead}."
+
+
+# A range expanding past this many values warns: each value is one node.
+_RANGE_WARN_ABOVE = 1000
 
 
 def _warn_if_disjoint_parameter_keys(
@@ -1802,6 +1806,37 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                 "validators" if self.validators else "stages",
                 code="requires-api-version",
             )
+
+        # `{a..b}` ranges in parameter values expand to lists from 0.9.0;
+        # older plans keep such strings literal. Legacy `values:` is not expanded.
+        if self.api_version >= APIVersion.V0_9_0:
+            for i, stage in enumerate(self.stages):
+                for j, module in enumerate(stage.modules):
+                    for k, param in enumerate(module.parameters or []):
+                        for key, value in (param.params or {}).items():
+                            where = f"stages[{i}].modules[{j}].parameters[{k}].{key}"
+                            try:
+                                expanded = expand_ranges(value)
+                            except ValueError as e:
+                                fail(
+                                    f"Module '{module.id}', parameter '{key}': {e}",
+                                    where,
+                                )
+                                continue
+                            if expanded != value and len(expanded) > _RANGE_WARN_ABOVE:
+                                warnings.warn(
+                                    Finding(
+                                        f"Module '{module.id}', parameter '{key}' "
+                                        f"expands to {len(expanded)} values, one "
+                                        f"node each.",
+                                        where,
+                                        code="large-range",
+                                    ),
+                                    PlanWarning,
+                                    stacklevel=2,
+                                )
+                            assert param.params is not None
+                            param.params[key] = expanded
 
         # Node ids join stage and module ids with `-` and `.`; keeping those out
         # of the ids makes a node id parse back into its segments. Enforced from
