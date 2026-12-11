@@ -23,7 +23,7 @@ stages:
         software_environment: python
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
     outputs:
       - id: data.counts
         path: "{module.id}.txt.gz"
@@ -42,7 +42,7 @@ stages:
         software_environment: python
         repository:
           url: https://github.com/omnibenchmark-example/metric.git
-          commit: 579c643
+          commit: e57d14e
     outputs:
       - id: metrics.mapping
         path: "{dataset}.results.txt"
@@ -55,7 +55,7 @@ stages:
         software_environment: python
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 3b17081
+          commit: 32bf7d7
     outputs:
       - id: process.filtered
         path: "{dataset}.txt.gz"
@@ -69,7 +69,7 @@ stages:
         software_environment: python
         repository:
           url: https://github.com/omnibenchmark-example/method.git
-          commit: 8f2f835
+          commit: 6bad765
     outputs:
       - id: methods.mapping
         path: "{dataset}.model.out.gz"

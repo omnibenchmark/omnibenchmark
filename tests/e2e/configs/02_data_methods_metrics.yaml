@@ -18,8 +18,8 @@ stages:
         name: "Dataset 1 - Generate test values"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1"]
 
@@ -28,8 +28,8 @@ stages:
         name: "Dataset 2 - Generate test values"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "2+2"]
     outputs:
@@ -42,8 +42,8 @@ stages:
         name: "Method 1 - Process data"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           # --data.raw will be passed as input by us, but we
           # need to keep the module generic so we need to pass that
@@ -62,8 +62,8 @@ metric_collectors:
     name: "Gather and calculate metrics from method results"
     software_environment: "host"
     repository:
-      url: bundles/dummycollector_9e3a99a.bundle
-      commit: 9e3a99a
+      url: bundles/dummycollector_9be81a9.bundle
+      commit: 9be81a9
     # FIXME: metric collector does not support parameters
     inputs:
       # FIXME - the inputs are passed in a very weird way: space-separated

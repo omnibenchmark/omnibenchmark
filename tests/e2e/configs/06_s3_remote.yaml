@@ -21,8 +21,8 @@ stages:
         name: "Dataset 1 - Generate test values"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "100"
 
@@ -30,8 +30,8 @@ stages:
         name: "Dataset 2 - Generate test values with exclusions"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "200"
         exclude: ["M2"]
@@ -40,8 +40,8 @@ stages:
         name: "Dataset 3 - Generate test values"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "300"
     outputs:
@@ -54,8 +54,8 @@ stages:
         name: "Method 1 - Process all datasets"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "input+1000"
             input: "data.raw"
@@ -65,8 +65,8 @@ stages:
         name: "Method 2 - Process datasets (excluded by D2)"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "input+2000"
             input: "data.raw"

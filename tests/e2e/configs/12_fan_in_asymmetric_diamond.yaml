@@ -19,8 +19,8 @@ stages:
       - id: R1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1"]
     outputs:
@@ -35,15 +35,15 @@ stages:
       - id: S1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+1", "--input", "root.out", "--kind", "s"]
       - id: S2
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+2", "--input", "root.out", "--kind", "s"]
     outputs:
@@ -58,8 +58,8 @@ stages:
       - id: M1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+3", "--input", "root.out", "--kind", "m"]
     outputs:
@@ -73,8 +73,8 @@ stages:
       - id: D1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+4", "--input", "mid.out", "--kind", "d"]
     outputs:
@@ -90,8 +90,8 @@ stages:
       - id: J1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+10", "--input", "deep.out", "--kind", "j"]
     outputs:

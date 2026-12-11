@@ -38,6 +38,7 @@ Template variables `{module.id}`, `{module.name}`, `{module.stage}` and
 | Stage or module ids with `-`, `.` or other punctuation | Warn below 0.8.0, rejected from 0.8.0. | Letters, digits, underscores. |
 | Nested output layout | Plans below 0.8.0 warn at `ob run`; removed at 0.10.0. | `api_version: "0.8.0"`. |
 | `--output_dir` and `--name` module flags | Still passed; dropped at 0.10.0. | `--output id=PATH`. |
+| Module `config.cfg` (`SCRIPT=`) | Removed. | `entrypoints:` in `omnibenchmark.yaml`. |
 | `benchmark_yaml_spec` | Deprecated. | `api_version`. |
 | `inputs: [{entries: [...]}]` | Deprecated. | `inputs: [id, ...]`. |
 | `parameters: [{values: [...]}]` | Deprecated. | `parameters: [{key: value}]`. |

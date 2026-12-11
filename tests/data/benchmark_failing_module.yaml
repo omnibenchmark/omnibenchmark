@@ -16,8 +16,8 @@ stages:
       - id: D1
         software_environment: "python"
         repository:
-          url: bundles/dummymodule_83af5a4.bundle
-          commit: 83af5a4
+          url: bundles/dummymodule_d60bc44.bundle
+          commit: d60bc44
         parameters:
           - values: ["--output", "D1.txt"]
     outputs:
@@ -29,16 +29,16 @@ stages:
       - id: P1
         software_environment: python
         repository:
-          url: bundles/dummymodule_83af5a4.bundle
-          commit: 83af5a4
+          url: bundles/dummymodule_d60bc44.bundle
+          commit: d60bc44
         parameters:
           - values: ["--ok", "1"]
       - id: P2
         # this module is failing
         software_environment: python
         repository:
-          url: bundles/dummymodule_83af5a4.bundle
-          commit: 83af5a4
+          url: bundles/dummymodule_d60bc44.bundle
+          commit: d60bc44
         parameters:
           - values: ["--fail", "hard"]
     inputs:
@@ -53,8 +53,8 @@ stages:
         name: "Analyze"
         software_environment: python
         repository:
-          url: bundles/dummymodule_83af5a4.bundle
-          commit: 83af5a4
+          url: bundles/dummymodule_d60bc44.bundle
+          commit: d60bc44
         parameters:
           - values: ["--ok", "1", "--output", "analyzed.txt"]
     inputs:

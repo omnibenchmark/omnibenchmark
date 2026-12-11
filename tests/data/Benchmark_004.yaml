@@ -22,13 +22,13 @@ stages:
         software_environment: "python"
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
       - id: D2
         name: "Dataset 2"
         software_environment: "python"
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
     outputs:
       - id: data.counts
         path: "{module.id}.txt.gz"

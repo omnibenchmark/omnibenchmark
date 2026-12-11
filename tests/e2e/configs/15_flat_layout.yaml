@@ -20,15 +20,15 @@ stages:
       - id: D1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1"]
       - id: D2
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "2+2"]
     outputs:
@@ -42,8 +42,8 @@ stages:
       - id: S1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+1", "--input", "data_out", "--kind", "s"]
     outputs:
@@ -57,8 +57,8 @@ stages:
       - id: P1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+2", "--input", "data_out", "--kind", "d"]
     outputs:
@@ -73,8 +73,8 @@ stages:
       - id: J1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+10", "--input", "deep_out", "--kind", "j"]
     outputs:
@@ -91,8 +91,8 @@ stages:
       - id: MC
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1", "--kind", "g"]
     outputs:
@@ -106,8 +106,8 @@ stages:
       - id: R1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1", "--kind", "r"]
     outputs:
@@ -122,8 +122,8 @@ stages:
       - id: SC
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1", "--kind", "t"]
     outputs:

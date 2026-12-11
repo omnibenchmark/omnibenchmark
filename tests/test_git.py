@@ -7,13 +7,13 @@ import pytest
 
 @pytest.fixture
 def data_repo(git_bundle_manager):
-    return git_bundle_manager.extract_bundle("data_63b7b36")
+    return git_bundle_manager.extract_bundle("data_78b21ea")
 
 
 def test_data_repo_contents(data_repo):
     """Test extractaction of bundle data repository."""
-    config = data_repo / "config.cfg"
-    assert config.exists(), "config.cfg missing"
+    config = data_repo / "omnibenchmark.yaml"
+    assert config.exists(), "omnibenchmark.yaml missing"
 
     requirements = data_repo / "requirements.txt"
     assert requirements.exists(), "requirements.txt missing"
@@ -29,4 +29,4 @@ def test_data_repo_contents(data_repo):
         text=True,
         check=True,
     )
-    assert "63b7b36" in result.stdout, "Wrong commit checked out"
+    assert "78b21ea" in result.stdout, "Wrong commit checked out"

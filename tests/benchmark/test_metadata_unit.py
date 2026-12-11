@@ -252,23 +252,6 @@ class TestValidateFileStructure:
         assert result.is_valid()
         assert result.has_warnings()
 
-    def test_missing_omnibenchmark_yaml_with_legacy_config(self):
-        """Test warning for legacy config.cfg instead of omnibenchmark.yaml."""
-        files_present = {
-            "CITATION.cff": True,
-            "LICENSE": True,
-            "omnibenchmark.yaml": False,
-            "config.cfg": True,
-        }
-        ctx = create_validation_context("test_module", warn_mode=False)
-        result = validate_file_structure(files_present, ctx, citation_has_license=False)
-
-        assert result.is_valid()
-        assert result.has_warnings()
-
-        warning_messages = [issue.message for issue in result.warnings]
-        assert any("legacy" in msg.lower() for msg in warning_messages)
-
 
 class TestValidateLicenseConsistency:
     """Unit tests for license consistency validation."""

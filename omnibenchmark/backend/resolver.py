@@ -7,7 +7,7 @@ definitions into concrete ResolvedNode entities ready for execution.
 Resolution Process:
 1. Clone/update repository to cache (~/.cache/omnibenchmark/git/)
 2. Checkout specific commit to work directory (.snakemake/repos/)
-3. Read entrypoint from omnibenchmark.yaml (or fallback to config.cfg)
+3. Read entrypoint from omnibenchmark.yaml
 4. Create ResolvedModule with concrete paths
 
 The resolver acts as the bridge between abstract models (Benchmark, Module)
@@ -21,9 +21,7 @@ import shutil
 import threading
 from pathlib import Path
 from typing import Optional, Dict
-import warnings
 
-import configparser
 import yaml
 
 from omnibenchmark.git import clone_module_v2, get_or_update_cached_repo
@@ -45,7 +43,7 @@ class ModuleResolver:
 
     This class coordinates the resolution process:
     - Uses two-tier git caching (cache + work layers)
-    - Dereferences entrypoints from omnibenchmark.yaml or config.cfg
+    - Dereferences entrypoints from omnibenchmark.yaml
     - Creates ResolvedModule with concrete paths
 
     Usage:
@@ -129,7 +127,7 @@ class ModuleResolver:
         Resolution steps:
         1. Clone repository to cache (or update if exists)
         2. Checkout specific commit to work directory
-        3. Dereference entrypoint from omnibenchmark.yaml or config.cfg
+        3. Dereference entrypoint from omnibenchmark.yaml
         4. Create ResolvedModule
 
         Args:
@@ -707,8 +705,8 @@ class ModuleResolver:
         """
         Return all entrypoint paths declared in the module's config.
 
-        Reads every value from `entrypoints:` in omnibenchmark.yaml, falling
-        back to the single SCRIPT from config.cfg. Returns relative paths.
+        Reads every value from `entrypoints:` in omnibenchmark.yaml. Returns
+        relative paths.
         """
         yaml_path = module_dir / "omnibenchmark.yaml"
         if yaml_path.exists():
@@ -720,27 +718,13 @@ class ModuleResolver:
                     return [str(v) for v in entrypoints.values()]
             except yaml.YAMLError:
                 return []
-            return []
-
-        # TODO(0.6): drop config.cfg support. This is the legacy 0.4-era
-        # entrypoint format; it only carries a single SCRIPT and will be
-        # deprecated in 0.6 in favour of omnibenchmark.yaml `entrypoints:`.
-        config_path = module_dir / "config.cfg"
-        if config_path.exists():
-            parser = configparser.ConfigParser()
-            try:
-                parser.read(config_path)
-            except configparser.Error:
-                return []
-            if "DEFAULT" in parser and "SCRIPT" in parser["DEFAULT"]:
-                return [parser["DEFAULT"]["SCRIPT"]]
         return []
 
     def _read_entrypoint(
         self, module_dir: Path, module_id: str, entrypoint_key: str = "default"
     ) -> str:
         """
-        Read entrypoint from omnibenchmark.yaml or fall back to config.cfg.
+        Read entrypoint from omnibenchmark.yaml.
 
         This implements the same logic as execution.py::_read_entrypoint
         but returns the entrypoint path instead of executing it.
@@ -758,8 +742,7 @@ class ModuleResolver:
         """
         # Try new-style omnibenchmark.yaml first
         yaml_path = module_dir / "omnibenchmark.yaml"
-        # Why an omnibenchmark.yaml that exists gives no entrypoint. Raised
-        # only if config.cfg does not give one either.
+        # Why an omnibenchmark.yaml that exists gives no entrypoint.
         no_entrypoints: Optional[str] = None
         if yaml_path.exists():
             try:
@@ -793,51 +776,13 @@ class ModuleResolver:
                     f"Failed to parse omnibenchmark.yaml in '{module_id}': {e}"
                 )
 
-        # Fall back to old-style config.cfg.
-        # TODO(0.6): drop config.cfg support — deprecate this legacy 0.4-era
-        # format in 0.6; modules must migrate to omnibenchmark.yaml.
-        config_path = module_dir / "config.cfg"
-        # A module with both files: what is wrong with its omnibenchmark.yaml
-        # belongs to every message about its config.cfg.
-        also = f" Note: {no_entrypoints}" if no_entrypoints else ""
-        if config_path.exists():
-            if entrypoint_key != "default":
-                raise ValueError(
-                    f"Entrypoint '{entrypoint_key}' not found in module '{module_id}'. "
-                    "This module uses deprecated config.cfg which only supports the 'default' entrypoint. "
-                    "Please migrate to omnibenchmark.yaml to use named entrypoints."
-                    f"{also}"
-                )
-
-            warnings.warn(
-                f"Module '{module_id}' is using deprecated config.cfg. "
-                "Please migrate to omnibenchmark.yaml. "
-                "Support for config.cfg will be removed in a future version."
-                f"{also}",
-                FutureWarning,
-                stacklevel=3,
-            )
-
-            parser = configparser.ConfigParser()
-            parser.read(config_path)
-
-            if "DEFAULT" in parser and "SCRIPT" in parser["DEFAULT"]:
-                entrypoint = parser["DEFAULT"]["SCRIPT"]
-                logger.debug(f"Found entrypoint in config.cfg: {entrypoint}")
-                return entrypoint
-            else:
-                raise ValueError(
-                    f"Invalid config.cfg format in '{module_id}'. "
-                    "Expected a [DEFAULT] section with a SCRIPT key."
-                    f"{also}"
-                )
-
         if no_entrypoints:
             raise ValueError(no_entrypoints)
 
         raise ValueError(
             f"No configuration file found for module '{module_id}' in {module_dir}. "
-            "Expected omnibenchmark.yaml or config.cfg."
+            "Expected omnibenchmark.yaml with an `entrypoints:` mapping "
+            "(config.cfg is no longer supported)."
         )
 
     @staticmethod

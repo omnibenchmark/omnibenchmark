@@ -13,8 +13,8 @@ stages:
       - id: D1
         software_environment: "python"
         repository:
-          url: bundles/dummymodule_83af5a4.bundle # this commit should not validate
-          commit: 83af5a4
+          url: bundles/dummymodule_d60bc44.bundle # this commit should not validate
+          commit: d60bc44
         parameters:
           - values: ["--output", "D1.txt"]
     outputs:
@@ -34,8 +34,8 @@ stages:
         # this module is failing
         software_environment: python
         repository:
-          url: bundles/dummymodule_83af5a4.bundle # this commit should validate metadata
-          commit: 83af5a4
+          url: bundles/dummymodule_d60bc44.bundle # this commit should validate metadata
+          commit: d60bc44
         parameters:
           - values: ["--fail", "hard"]
     inputs:
@@ -50,8 +50,8 @@ stages:
         name: "Analyze"
         software_environment: python
         repository:
-          url: bundles/dummymodule_83af5a4.bundle # this commit has no valid entrypoints
-          commit: 83af5a4
+          url: bundles/dummymodule_d60bc44.bundle # this commit has no valid entrypoints
+          commit: d60bc44
         parameters:
           - values: ["--ok", "1", "--output", "analyzed.txt"]
     inputs:

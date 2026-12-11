@@ -226,8 +226,8 @@ def test_params_key_in_output_path_resolved_in_snakefile(tmp_path, bundled_repos
                   - id: D1
                     software_environment: host
                     repository:
-                      url: bundles/dummymodule_4ff8427.bundle
-                      commit: 4ff8427
+                      url: bundles/dummymodule_cb56dfe.bundle
+                      commit: cb56dfe
                     parameters:
                       - k: "3"
                       - k: "5"
@@ -300,8 +300,8 @@ def test_params_key_in_upstream_output_consumed_downstream(tmp_path, bundled_rep
                   - id: D1
                     software_environment: host
                     repository:
-                      url: bundles/dummymodule_4ff8427.bundle
-                      commit: 4ff8427
+                      url: bundles/dummymodule_cb56dfe.bundle
+                      commit: cb56dfe
                     parameters:
                       - k: "3"
                 outputs:
@@ -314,8 +314,8 @@ def test_params_key_in_upstream_output_consumed_downstream(tmp_path, bundled_rep
                   - id: C1
                     software_environment: host
                     repository:
-                      url: bundles/dummymodule_4ff8427.bundle
-                      commit: 4ff8427
+                      url: bundles/dummymodule_cb56dfe.bundle
+                      commit: cb56dfe
                 outputs:
                   - id: consume.out
                     path: "{name}_consumed.txt"

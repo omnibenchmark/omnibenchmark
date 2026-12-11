@@ -19,8 +19,8 @@ stages:
         name: "Dataset 1"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1"]
 
@@ -28,8 +28,8 @@ stages:
         name: "Dataset 2 - excludes method M2 (degenerate combination)"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "2+2"]
         exclude: ["M2"]
@@ -43,8 +43,8 @@ stages:
         name: "Preprocessing - Add 1"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               ["--evaluate", "input+1", "--input", "data.raw", "--kind", "preprocessed"]
@@ -60,8 +60,8 @@ stages:
         name: "Method 1 - Add 10"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -77,8 +77,8 @@ stages:
         name: "Method 2 - Multiply by 5 (excluded by D2)"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -100,8 +100,8 @@ metric_collectors:
     name: "Gather and calculate metrics from method results"
     software_environment: "host"
     repository:
-      url: bundles/dummycollector_9e3a99a.bundle
-      commit: 9e3a99a
+      url: bundles/dummycollector_9be81a9.bundle
+      commit: 9be81a9
     inputs:
       - methods.result
     outputs:

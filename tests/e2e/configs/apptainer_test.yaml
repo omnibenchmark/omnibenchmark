@@ -18,8 +18,8 @@ stages:
         name: "Test module with remote apptainer image"
         software_environment: remote_image
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "1+1"
     outputs:
@@ -32,8 +32,8 @@ stages:
         name: "Test module with local apptainer SIF"
         software_environment: local_image
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "input+100"
             input: "data.raw"

@@ -4,7 +4,7 @@ Tests for ModuleResolver.
 These tests verify the module resolution process:
 - Cloning to cache
 - Checking out to work directory
-- Dereferencing entrypoints from omnibenchmark.yaml or config.cfg
+- Dereferencing entrypoints from omnibenchmark.yaml
 - Named entrypoint resolution
 """
 
@@ -17,6 +17,8 @@ import yaml
 
 from omnibenchmark.backend.resolver import ModuleResolver
 from omnibenchmark.model import Benchmark
+
+from ..fixtures import bundled_repos  # noqa: F401
 
 
 @pytest.fixture
@@ -38,6 +40,11 @@ def temp_work_dir():
 
 class TestModuleResolver:
     """Tests for ModuleResolver."""
+
+    @pytest.fixture(autouse=True)
+    def _bundles_in_cwd(self, bundled_repos, tmp_path, monkeypatch):  # noqa: F811
+        """Plans name modules as `bundles/<name>.bundle`, relative to the cwd."""
+        monkeypatch.chdir(tmp_path)
 
     def test_resolver_creation(self, temp_work_dir):
         """Test creating a resolver."""
@@ -359,15 +366,6 @@ class TestReadEntrypoint:
         (module_dir / "omnibenchmark.yaml").write_text(yaml.dump(config))
         return module_dir
 
-    @pytest.fixture
-    def module_dir_with_config_cfg(self, tmp_path):
-        """Create a module directory with legacy config.cfg."""
-        module_dir = tmp_path / "legacy_module"
-        module_dir.mkdir()
-
-        (module_dir / "config.cfg").write_text("[DEFAULT]\nSCRIPT = legacy_run.py\n")
-        return module_dir
-
     def test_default_entrypoint(self, resolver, module_dir_with_entrypoints):
         """Default entrypoint key resolves to 'default' entry."""
         result = resolver._read_entrypoint(module_dir_with_entrypoints, "mod1")
@@ -413,22 +411,6 @@ class TestReadEntrypoint:
         assert "default" in error_msg
         assert "preprocess" in error_msg
 
-    def test_config_cfg_default_key_works(self, resolver, module_dir_with_config_cfg):
-        """config.cfg fallback works for default entrypoint."""
-        with pytest.warns(FutureWarning, match="deprecated config.cfg"):
-            result = resolver._read_entrypoint(
-                module_dir_with_config_cfg, "mod1", entrypoint_key="default"
-            )
-        assert result == "legacy_run.py"
-
-    def test_config_cfg_named_key_raises(self, resolver, module_dir_with_config_cfg):
-        """config.cfg fallback raises ValueError for non-default entrypoint keys."""
-        with pytest.raises(ValueError, match="preprocess") as exc_info:
-            resolver._read_entrypoint(
-                module_dir_with_config_cfg, "mod1", entrypoint_key="preprocess"
-            )
-        assert "only supports" in str(exc_info.value)
-
     def test_no_config_file_raises(self, resolver, tmp_path):
         """Missing config file raises ValueError mentioning expected files."""
         empty_dir = tmp_path / "empty_module"
@@ -462,32 +444,6 @@ class TestReadEntrypoint:
         assert str(tmp_path / "omnibenchmark.yaml") in message and "'mod1'" in message
         assert "No configuration file found" not in message
         assert "Expected an `entrypoints` mapping" in message
-
-    def test_config_without_entrypoints_still_falls_back_to_config_cfg(
-        self, resolver, module_dir_with_config_cfg
-    ):
-        (module_dir_with_config_cfg / "omnibenchmark.yaml").write_text("name: mod\n")
-        with pytest.warns(FutureWarning, match="deprecated config.cfg"):
-            result = resolver._read_entrypoint(module_dir_with_config_cfg, "mod1")
-        assert result == "legacy_run.py"
-
-    def test_a_typo_in_the_yaml_is_named_also_when_config_cfg_is_used(
-        self, resolver, module_dir_with_config_cfg
-    ):
-        """With both files, the config.cfg messages say what the yaml lacks."""
-        module_dir = module_dir_with_config_cfg
-        (module_dir / "omnibenchmark.yaml").write_text("entrypoint: {default: r.py}\n")
-        hint = "perhaps you meant `entrypoints`?"
-        with pytest.warns(FutureWarning, match="perhaps you meant `entrypoints`"):
-            assert resolver._read_entrypoint(module_dir, "mod1") == "legacy_run.py"
-        with pytest.raises(ValueError, match="only supports the 'default'") as named:
-            resolver._read_entrypoint(module_dir, "mod1", entrypoint_key="other")
-        assert hint in str(named.value)
-        (module_dir / "config.cfg").write_text("[other]\nx = 1\n")
-        with pytest.warns(FutureWarning):
-            with pytest.raises(ValueError, match="Invalid config.cfg") as broken:
-                resolver._read_entrypoint(module_dir, "mod1")
-        assert hint in str(broken.value)
 
 
 class TestRepositoryEntrypointField:

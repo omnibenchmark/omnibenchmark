@@ -364,48 +364,6 @@ license: MIT
         assert "omnibenchmark.yaml" in result.stdout
 
     @pytest.mark.short
-    def test_validate_module_with_legacy_config_cfg(self, cli_setup, temp_dir):
-        """Test validate module with legacy config.cfg (should pass with deprecation warning)."""
-        module_dir = temp_dir / "test_module"
-        module_dir.mkdir()
-
-        # Create CITATION.cff
-        citation_content = """cff-version: 1.2.0
-message: If you use this software, please cite it as below.
-title: Test Module
-authors:
-  - family-names: Doe
-    given-names: John
-license: MIT
-"""
-        (module_dir / "CITATION.cff").write_text(citation_content)
-
-        # Create LICENSE
-        (module_dir / "LICENSE").write_text(
-            "MIT License\n\nPermission is hereby granted..."
-        )
-
-        # Create legacy config.cfg instead of omnibenchmark.yaml
-        config_content = """[MODULE]
-name = test_module
-version = 1.0.0
-"""
-        (module_dir / "config.cfg").write_text(config_content)
-
-        result = cli_setup.call(
-            ["validate", "module", str(module_dir)],
-            cwd=str(temp_dir),
-        )
-
-        # Should pass (not fail) but with a deprecation warning
-        # In non-strict mode, it should succeed
-        assert (
-            result.returncode == 0
-            or "deprecated" in result.stdout.lower()
-            or "config.cfg" in result.stdout.lower()
-        )
-
-    @pytest.mark.short
     def test_validate_module_all_valid(self, cli_setup, mock_module_dir, temp_dir):
         """Test validate module command with all valid files."""
         result = cli_setup.call(
