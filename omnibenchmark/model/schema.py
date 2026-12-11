@@ -41,6 +41,7 @@ AUTHORED = frozenset(
         "Repository.commit",  # a string: see STRING_ONLY
         "Stage.inputs",  # a list of output ids
         "Stage.gather",  # also one mapping, whose `from` may be a list
+        "GatherSpec",  # `group_by` also a list of stage ids; no `split_by`
         "Parameter",  # any keys
         "Resources",  # integers also as strings: pydantic coerces them
         "Parameter.values",  # scalars, read as strings
@@ -301,7 +302,18 @@ def plan_json_schema(api_version: Optional[APIVersion] = None) -> Dict[str, Any]
 
     # `gather: {from: [a, b], group_by: S}` stands for a list with one entry
     # per `from`. It takes no `x-` keys.
+    # `group_by` is also a list of stage ids; `split_by` is derived from it.
     spec = defs["GatherSpec"]
+    del spec["properties"]["split_by"]
+    spec["properties"]["group_by"] = _reshape(
+        spec["properties"]["group_by"],
+        {
+            "type": ["string", "array", "null"],
+            "items": _STRING,
+            "minItems": 1,
+            "uniqueItems": True,
+        },
+    )
     mapping = deepcopy(spec)
     del mapping["patternProperties"]
     mapping["properties"]["from"] = {

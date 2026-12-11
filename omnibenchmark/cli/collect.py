@@ -225,8 +225,22 @@ def _build_record(out_dir: Path, perf_file: Path) -> Optional[Dict[str, Any]]:
     row["param_hash"] = (
         "" if _is_default_param_dir(leaf_param_dir) else leaf_param_dir.lstrip(".")
     )
+    # A gather grouped by a list of stages: its key tells apart the jobs of one
+    # group node, and the rows below them (010 §3.2.2).
+    steps = []
+    for stage, module, _, node_dir in segments:
+        key = (_gather_record(out_dir / node_dir) or {}).get("key") or []
+        for entry in key:
+            if entry.get("parameters"):
+                params.setdefault(entry["stage"], entry["parameters"])
+        shown = ",".join(
+            f"{e['stage']}={e['module']}"
+            + (f".{e['params']}" if e.get("params") else "")
+            for e in key
+        )
+        steps.append(f"{stage}/{module}" + (f"[{shown}]" if key else ""))
     row["params"] = json.dumps(params) if params else ""
-    row["lineage"] = "/".join(f"{s}/{m}" for s, m, _, _ in segments)
+    row["lineage"] = "/".join(steps)
     row["path"] = str(perf_file.relative_to(out_dir))
     return row
 

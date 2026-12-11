@@ -9,6 +9,7 @@ below the gather.
 
 import csv
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -63,6 +64,12 @@ def test_gather_group_by_list(tmp_path, bundled_repos, keep_files):
         rows = list(csv.DictReader(fh, delimiter="\t"))
     reports = [r for r in rows if r["stage"] == "report"]
     assert len(reports) == 4
-    # The key directory is read as the gather, not as a `methods` node.
-    assert {r["lineage"].split("/", 2)[-1] for r in reports} == {"compare/C/report/R1"}
+    # The key directory is read as the gather, not as a `methods` node, and the
+    # key keeps the two jobs of one data node apart.
+    tails = {r["lineage"].split("/", 2)[-1] for r in reports}
+    assert len(tails) == 2 and len({r["lineage"] for r in reports}) == 4
+    assert all(
+        re.fullmatch(r"compare/C\[methods=M1\.\w+\]/report/R1", t) for t in tails
+    )
+    assert all("methods" in json.loads(r["params"]) for r in reports)
     assert sorted(r["dataset"] for r in reports) == ["D1", "D1", "D2", "D2"]

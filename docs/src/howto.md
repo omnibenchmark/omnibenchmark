@@ -969,7 +969,7 @@ This walks the output directory, parses every `performance.txt`, and writes a co
 - `stage`, `module`, `dataset` — where the measurement comes from
 - `param_hash` — the parameter-set identifier (empty for default/unparametrized nodes)
 - `params` — the parameters used, merged across the lineage (read from the `parameters.json` files along the path)
-- `lineage` — the full `stage/module` chain that produced the result
+- `lineage` — the full `stage/module` chain that produced the result; a gather grouped by a list of stages shows its key, `compare/C[methods=M1.e16c5319]`
 - `path` — the original performance file, relative to the output directory
 
 Collection is a plain filesystem walk: it does not run Snakemake and can be invoked against any existing output directory, including ones produced by earlier runs. It reads both layouts and skips `out/by-params/`.

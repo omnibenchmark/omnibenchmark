@@ -2116,7 +2116,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         The anchor is the listed stage every other listed stage descends from;
         it gives the group node, the parent and the label (010 §3.2.2).
         """
-        listed = [spec.group_by, *spec.split_by]
+        listed = [s for s in (spec.group_by, *spec.split_by) if s is not None]
         if self.api_version < APIVersion.V0_8_0:
             raise ValueError(
                 f"Stage '{stage.id}' gathers with `group_by: {listed}`; a list "

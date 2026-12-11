@@ -236,7 +236,14 @@ def test_build_record_below_a_path_gather_grouped_by_a_list(tmp_path):
                 "kind": "gather",
                 "stage": "compare",
                 "module": "C",
-                "key": [{"stage": "methods", "module": "M1", "params": "aaaaaaaa"}],
+                "key": [
+                    {
+                        "stage": "methods",
+                        "module": "M1",
+                        "params": "aaaaaaaa",
+                        "parameters": {"k": 2},
+                    }
+                ],
                 "members": [],
             }
         )
@@ -245,4 +252,6 @@ def test_build_record_below_a_path_gather_grouped_by_a_list(tmp_path):
 
     assert (record["stage"], record["module"]) == ("report", "R1")
     assert record["dataset"] == "D1"
-    assert record["lineage"] == "data/D1/compare/C/report/R1"
+    # The key keeps the rows below two jobs of one group node apart.
+    assert record["lineage"] == "data/D1/compare/C[methods=M1.aaaaaaaa]/report/R1"
+    assert json.loads(record["params"]) == {"methods": {"k": 2}}
