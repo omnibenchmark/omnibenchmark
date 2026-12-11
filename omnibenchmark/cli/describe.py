@@ -261,6 +261,7 @@ def environments(ctx, benchmark: str):
     recipe for it.
     """
     from omnibenchmark.model import Benchmark as BenchmarkModel
+    from omnibenchmark.model import SoftwareBackendEnum
     from omnibenchmark.model.validation import BenchmarkParseError, ValidationError
 
     try:
@@ -304,7 +305,8 @@ def environments(ctx, benchmark: str):
     for row in rows:
         cells = [cell.ljust(width) for cell, width in zip(row, widths)]
         click.echo("  ".join(cells + [row[-1]]).rstrip())
-    click.echo("\n* active backend")
+    if b.software_backend != SoftwareBackendEnum.host:
+        click.echo("\n* active backend")
 
 
 @add_debug_option

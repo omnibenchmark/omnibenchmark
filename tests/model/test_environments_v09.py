@@ -9,11 +9,14 @@ software_environments: environments.yaml   # ... or a path to that mapping
 """
 
 import textwrap
+from pathlib import Path
 
 import pytest
 import yaml
 
 from omnibenchmark.model import Benchmark
+from omnibenchmark.model.benchmark import inline_software_environments
+from omnibenchmark.model.diagnostics import PlanWarning
 from omnibenchmark.model.validation import BenchmarkParseError
 
 PY = [
@@ -104,9 +107,15 @@ class TestStructuredBackends:
         ):
             Benchmark.from_yaml(yaml.safe_dump(_doc(envs)))
 
-    def test_legacy_mapping_rejected_at_0_9(self):
+    def test_legacy_mapping_is_deprecated_at_0_9(self):
         envs = {"py": {"description": "x", "conda": "envs/py.yaml"}}
-        with pytest.raises(BenchmarkParseError, match=r"list of \{type, uri\}"):
+        with pytest.warns(PlanWarning, match=r"deprecated from api_version 0.9.0"):
+            b = Benchmark.from_yaml(yaml.safe_dump(_doc(envs)))
+        assert _env(b).conda == "envs/py.yaml"
+
+    def test_the_two_forms_do_not_mix(self):
+        envs = {"py": PY, "r": {"conda": "envs/r.yaml"}}
+        with pytest.raises(BenchmarkParseError, match="mix the two forms"):
             Benchmark.from_yaml(yaml.safe_dump(_doc(envs)))
 
     def test_list_form_rejected_before_0_9(self):
@@ -327,3 +336,185 @@ class TestEnvironmentMetadata:
             Benchmark.from_yaml(plan)
         assert exc.value.yaml_file == inc
         assert exc.value.line_number == 5  # the `r:` key
+
+
+@pytest.mark.short
+class TestReviewCases:
+    """What the first review of #398 found."""
+
+    @pytest.mark.parametrize("uri", [None, "", "  ", 3])
+    def test_an_entry_needs_a_uri(self, uri):
+        envs = {"py": [{"type": "conda", "uri": uri}]}
+        with pytest.raises(BenchmarkParseError, match="has no `uri`"):
+            Benchmark.from_yaml(yaml.safe_dump(_doc(envs)))
+
+    def test_unknown_type_suggests_the_close_one(self):
+        envs = {"py": [{"type": "condaa", "uri": "envs/py.yaml"}]}
+        with pytest.raises(BenchmarkParseError, match="perhaps you meant 'conda'"):
+            Benchmark.from_yaml(yaml.safe_dump(_doc(envs)))
+
+    def test_error_is_on_the_line_of_a_flow_entry(self, tmp_path):
+        plan = tmp_path / "plan.yaml"
+        text = yaml.safe_dump(_doc({}), sort_keys=False).replace(
+            "software_environments: {}\n",
+            "software_environments:\n  py:\n    - {type: condaa, uri: envs/py.yaml}\n",
+        )
+        plan.write_text(text)
+        with pytest.raises(BenchmarkParseError) as e:
+            Benchmark.from_yaml(plan)
+        line = text.splitlines().index("    - {type: condaa, uri: envs/py.yaml}") + 1
+        assert e.value.line_number == line
+
+    def test_docker_alone_validates(self, tmp_path):
+        envs = {"py": [{"type": "docker", "uri": "python:3.12"}]}
+        plan = _write(tmp_path / "plan.yaml", _doc(envs, backend="docker"))
+        b = Benchmark.from_yaml(plan)
+        assert b.execution_context_errors(tmp_path) == []
+
+    def test_docker_backend_needs_a_docker_entry(self, tmp_path):
+        plan = _write(tmp_path / "plan.yaml", _doc({"py": PY}, backend="docker"))
+        errors = Benchmark.from_yaml(plan).execution_context_errors(tmp_path)
+        assert [e.code for e in errors] == ["invalid-environment"]
+
+    def test_an_included_file_does_not_include(self, tmp_path):
+        _write(tmp_path / "envs.yaml", {"software_environments": "other.yaml"})
+        plan = _write(tmp_path / "plan.yaml", _doc("envs.yaml"))
+        with pytest.raises(BenchmarkParseError, match="names another file"):
+            Benchmark.from_yaml(plan)
+
+    def test_an_included_file_has_the_list_form(self, tmp_path):
+        old = {"software_environments": {"py": {"conda": "envs/py.yaml"}}}
+        _write(tmp_path / "envs.yaml", old)
+        plan = _write(tmp_path / "plan.yaml", _doc("envs.yaml"))
+        with pytest.raises(BenchmarkParseError, match=r"list of \{type, uri\}"):
+            Benchmark.from_yaml(plan)
+
+    def test_included_file_outside_the_plan_directory(self, tmp_path):
+        _write(tmp_path / "shared" / "envs.yaml", {"software_environments": {"py": PY}})
+        plan = _write(tmp_path / "bench" / "plan.yaml", _doc("../shared/envs.yaml"))
+        with pytest.raises(BenchmarkParseError, match="outside the plan's directory"):
+            Benchmark.from_yaml(plan)
+
+    @pytest.mark.parametrize("where", ["inline", "included"])
+    def test_local_uri_outside_the_plan_directory(self, tmp_path, where):
+        envs = {"py": [{"type": "conda", "uri": "../../elsewhere/py.yaml"}]}
+        if where == "included":
+            _write(tmp_path / "shared" / "envs.yaml", {"software_environments": envs})
+            envs = "shared/envs.yaml"
+        plan = _write(tmp_path / "plan.yaml", _doc(envs))
+        with pytest.raises(BenchmarkParseError, match="points outside the plan"):
+            Benchmark.from_yaml(plan)
+
+
+@pytest.mark.short
+class TestInlinedPlan:
+    def _included(self, tmp_path):
+        _write(
+            tmp_path / "shared" / "envs.yaml",
+            {
+                "software_environments": {"py": PY},
+                "software_environments_metadata": {"py": {"name": "Python"}},
+            },
+        )
+        return _write(tmp_path / "plan.yaml", _doc("shared/envs.yaml"))
+
+    def test_loads_alone_and_hashes_the_same(self, tmp_path):
+        plan = self._included(tmp_path)
+        text = inline_software_environments(plan)
+        assert text is not None and "shared/envs.yaml" not in text
+        alone = tmp_path / "elsewhere" / "plan.yaml"
+        alone.parent.mkdir()
+        alone.write_text(text)
+        original, copy = Benchmark.from_yaml(plan), Benchmark.from_yaml(alone)
+        assert copy.summary_hash() == original.summary_hash()
+        assert _env(copy).conda == "shared/envs/py.yaml"
+        assert copy.software_environments_metadata["py"].name == "Python"
+
+    def test_only_the_including_line_changes(self, tmp_path):
+        plan = self._included(tmp_path)
+        plan.write_text("# mine\n" + plan.read_text())
+        before = plan.read_text().splitlines()
+        after = (inline_software_environments(plan) or "").splitlines()
+        at = before.index("software_environments: shared/envs.yaml")
+        assert after[:at] == before[:at]
+        assert after[-(len(before) - at - 1) :] == before[at + 1 :]
+
+    def test_a_plan_without_an_include_is_left_alone(self, tmp_path):
+        plan = _write(tmp_path / "plan.yaml", _doc({"py": PY}))
+        assert inline_software_environments(plan) is None
+
+    def test_run_record_keeps_a_plan_that_loads(self, tmp_path):
+        from omnibenchmark.core.run_record import METADATA_DIR, write_run_record
+
+        plan = self._included(tmp_path)
+        b = Benchmark.from_yaml(plan)
+        manifest = {
+            "run_id": "r",
+            "timestamp": "2026-12-11T00:00:00Z",
+            "ob_version": "0",
+            "benchmark": {
+                "id": b.id,
+                "version": b.version,
+                "summary_hash": b.summary_hash(),
+            },
+        }
+        out = tmp_path / "out"
+        write_run_record(out, manifest, plan, [], None)
+        (copy,) = (out / METADATA_DIR).glob("benchmark-*.yaml")
+        kept = tmp_path / "kept" / "plan.yaml"
+        kept.parent.mkdir()
+        kept.write_text(copy.read_text())
+        assert Benchmark.from_yaml(kept).summary_hash() == b.summary_hash()
+
+
+@pytest.mark.short
+@pytest.mark.filterwarnings("ignore::omnibenchmark.model.diagnostics.PlanWarning")
+def test_moving_to_the_list_form_keeps_the_hash():
+    """Unless the environment had a name or description: those were hashed."""
+    old = {"py": {"conda": "envs/py.yaml", "envmodule": "Py/3"}}
+    new = {
+        "py": [
+            {"type": "conda", "uri": "envs/py.yaml"},
+            {"type": "envmodules", "uri": "Py/3"},
+        ]
+    }
+    a, b = (Benchmark.from_yaml(yaml.safe_dump(_doc(e))) for e in (old, new))
+    assert a.summary_hash() == b.summary_hash()
+    old["py"]["description"] = "x"
+    described = Benchmark.from_yaml(yaml.safe_dump(_doc(old)))
+    assert described.summary_hash() != a.summary_hash()
+
+
+@pytest.mark.short
+@pytest.mark.parametrize("compression", ["gzip", 0])
+def test_archived_plan_has_the_environments_inline(tmp_path, monkeypatch, compression):
+    import tarfile
+    import zipfile
+    from unittest.mock import Mock
+
+    from omnibenchmark.archive.archive import archive_benchmark
+
+    plan = TestInlinedPlan()._included(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    benchmark = Mock()
+    benchmark.get_benchmark_name.return_value = "b"
+    benchmark.get_benchmark_version.return_value = "1.0"
+    benchmark.get_definition_file.return_value = Path("plan.yaml")
+    (archive,) = archive_benchmark(
+        benchmark,
+        outdir=tmp_path,
+        config=True,
+        code=False,
+        software=False,
+        results=False,
+        compression=compression,
+    )
+    if compression == "gzip":
+        with tarfile.open(archive) as tar:
+            member = tar.extractfile("b_1.0/plan.yaml")
+            assert member is not None
+            text = member.read().decode()
+    else:
+        with zipfile.ZipFile(archive) as z:
+            text = z.read("b_1.0/plan.yaml").decode()
+    assert text == inline_software_environments(plan)

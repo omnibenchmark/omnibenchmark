@@ -66,23 +66,29 @@ _ENVS_META = "software_environments_metadata"
 _ENV_META_KEYS = {"name", "description"}
 
 
-def _normalize_software_environments(
-    data: Dict[str, Any], plan_file: Optional[Path], source_map: SourceMap
-) -> None:
-    """Rewrite api 0.9.0 `software_environments` into the inline legacy form.
+def _within(directory: Path, path: Path) -> bool:
+    """Whether ``path`` lies at or below ``directory``."""
+    return os.path.commonpath([directory.resolve(), path.resolve()]) == str(
+        directory.resolve()
+    )
 
-    From 0.9.0 the block is either the mapping itself or a path to a YAML file
-    holding `software_environments:` (and optionally
+
+def _read_software_environments(
+    data: Dict[str, Any], plan_file: Optional[Path], source_map: SourceMap
+) -> Optional[Dict[str, Any]]:
+    """The api 0.9.0 environment blocks of a plan, as if written inline.
+
+    From 0.9.0 `software_environments` is either the mapping itself or a path
+    to a YAML file holding `software_environments:` (and optionally
     `software_environments_metadata:`). Each environment is a list of
-    `{type, uri}`. Both are lowered here, before validation, so everything
-    downstream (and `summary_hash`) sees resolved contents, never the path.
-    Descriptions live in `software_environments_metadata`, keyed by
-    environment id, outside the hash.
+    `{type, uri}`. This reads the included file, checks every entry, and
+    rewrites local uris relative to the plan. Returns the two blocks under
+    their keys, or None when the plan does not use the 0.9.0 forms.
     """
     try:
         api = APIVersion(str(data.get("api_version", "0.4.0")))
     except ValueError:
-        return  # unknown version: the api_version validator reports it
+        return None  # unknown version: the api_version validator reports it
     is_v09 = api >= APIVersion.V0_9_0
 
     source, spans = plan_file, source_map
@@ -127,6 +133,12 @@ def _normalize_software_environments(
             raise fail(
                 f"Software environments file not found: {inc}", code="missing-file"
             )
+        if not _within(plan_file.parent, inc):
+            raise fail(
+                f"Software environments file {envs} is outside the plan's "
+                "directory. Keep it at or below the plan, so the benchmark "
+                "can be archived and moved as one directory."
+            )
         inc_data, spans = load_yaml_with_source_map(inc.read_text(), name=str(inc))
         source = inc
         if not isinstance(inc_data, dict) or _ENVS not in inc_data:
@@ -145,7 +157,7 @@ def _normalize_software_environments(
             rebase_from = inc.parent
 
     if not isinstance(envs, dict):
-        return  # absent, or a shape the model validation reports
+        return None  # absent, or a shape the model validation reports
 
     shapes = [isinstance(v, list) for v in envs.values()]
     if not is_v09:
@@ -155,17 +167,42 @@ def _normalize_software_environments(
                 "api_version ≥ 0.9.0.",
                 code=needs_v09,
             )
-        return
-    if not all(shapes):
+        return None
+    new_form = (
+        "a list of {type, uri}, e.g. `py: [{type: conda, uri: envs/py.yaml}]`, "
+        f"with names and descriptions in `{_ENVS_META}`"
+    )
+    if any(shapes) and not all(shapes):
         raise fail(
-            "From api_version 0.9.0 each software environment is a list of "
-            "{type, uri}, e.g. `py: [{type: conda, uri: envs/py.yaml}]`; "
-            f"descriptions go in `{_ENVS_META}`."
+            "Software environments mix the two forms. From api_version 0.9.0 "
+            f"write each one as {new_form}."
         )
+    if not any(shapes):
+        if source is not plan_file:
+            raise fail(f"In {source}, each software environment is {new_form}.")
+        if envs:
+            warnings.warn(
+                Finding(
+                    "This form of `software_environments` is deprecated from "
+                    f"api_version 0.9.0. Write each environment as {new_form}.",
+                    _ENVS,
+                    code="deprecated",
+                ),
+                PlanWarning,
+                stacklevel=2,
+            )
+        if meta is not None:
+            raise fail(
+                f"`{_ENVS_META}` goes with the list form of `{_ENVS}`; here "
+                "names and descriptions are still inside each environment.",
+                _ENVS_META,
+            )
+        return None
 
-    lowered: Dict[str, Any] = {}
+    checked: Dict[str, Any] = {}
     for env_id, entries in envs.items():
-        env: Dict[str, Any] = {}
+        seen: set = set()
+        rewritten = []
         for i, entry in enumerate(entries):
             path = f"{_ENVS}.{env_id}[{i}]"
             if not isinstance(entry, dict) or not {"type", "uri"} <= entry.keys():
@@ -185,40 +222,54 @@ def _normalize_software_environments(
                     f"{path}.uri",
                 )
             kind, uri = str(entry["type"]), entry["uri"]
-            field = _ENV_TYPE_FIELDS.get(kind)
-            if field is None:
+            if kind not in _ENV_TYPE_FIELDS:
                 raise fail(
                     f"Environment '{env_id}' has unknown backend type '{kind}'; "
-                    f"expected one of {sorted(_ENV_TYPE_FIELDS)}.",
-                    path,
+                    f"expected one of {sorted(_ENV_TYPE_FIELDS)}"
+                    + did_you_mean(kind, sorted(_ENV_TYPE_FIELDS))
+                    + ".",
+                    f"{path}.type",
                 )
-            if field in env:
+            if kind in seen:
                 raise fail(
                     f"Environment '{env_id}' lists backend '{kind}' twice.", path
                 )
+            seen.add(kind)
             if (
-                rebase_from is not None
-                and plan_file is not None
+                plan_file is not None
                 and kind in _ENV_PATH_TYPES
                 and not _is_environment_url(uri)
                 and not os.path.isabs(uri)
             ):
-                # Local paths are written relative to the included file; the
-                # rest of ob resolves them against the plan directory.
-                uri = os.path.relpath(rebase_from / uri, plan_file.parent)
-            env[field] = uri
-        lowered[env_id] = env
-    data[_ENVS] = lowered
+                # Local paths are written relative to the file they are in;
+                # the rest of ob resolves them against the plan directory.
+                local = (rebase_from or plan_file.parent) / uri
+                if not _within(plan_file.parent, local):
+                    raise fail(
+                        f"Environment '{env_id}' points outside the plan's "
+                        f"directory ({uri}). Keep environment files at or "
+                        "below the plan, so the benchmark can be archived and "
+                        "moved as one directory.",
+                        f"{path}.uri",
+                    )
+                if rebase_from is not None:
+                    uri = os.path.relpath(local, plan_file.parent)
+            rewritten.append({"type": kind, "uri": uri})
+        checked[env_id] = rewritten
 
+    blocks: Dict[str, Any] = {_ENVS: checked}
     if meta is None:
-        return
+        return blocks
     if not isinstance(meta, dict):
         raise fail(f"`{_ENVS_META}` must map environment ids to metadata.", _ENVS_META)
     for env_id, fields in meta.items():
         path = f"{_ENVS_META}.{env_id}"
-        if env_id not in lowered:
+        if env_id not in checked:
             raise fail(
-                f"`{_ENVS_META}` describes undeclared environment '{env_id}'.", path
+                f"`{_ENVS_META}` describes undeclared environment '{env_id}'"
+                + did_you_mean(env_id, sorted(checked))
+                + ".",
+                path,
             )
         if not isinstance(fields, dict) or not fields.keys() <= _ENV_META_KEYS:
             raise fail(
@@ -226,7 +277,55 @@ def _normalize_software_environments(
                 f"{sorted(_ENV_META_KEYS)}.",
                 path,
             )
-    data[_ENVS_META] = meta
+    blocks[_ENVS_META] = meta
+    return blocks
+
+
+def _normalize_software_environments(
+    data: Dict[str, Any], plan_file: Optional[Path], source_map: SourceMap
+) -> None:
+    """Rewrite api 0.9.0 `software_environments` into the form the model reads.
+
+    Done before validation, so everything downstream (and `summary_hash`) sees
+    the definitions, never the path of an included file. Descriptions live in
+    `software_environments_metadata`, keyed by environment id, outside the hash.
+    """
+    blocks = _read_software_environments(data, plan_file, source_map)
+    if blocks is None:
+        return
+    data[_ENVS] = {
+        env_id: {_ENV_TYPE_FIELDS[e["type"]]: e["uri"] for e in entries}
+        for env_id, entries in blocks[_ENVS].items()
+    }
+    if _ENVS_META in blocks:
+        data[_ENVS_META] = blocks[_ENVS_META]
+
+
+def inline_software_environments(plan_file: Path) -> Optional[str]:
+    """The text of a plan with its included environments file written inline,
+    or None for a plan that includes none.
+
+    A plan that names a file (`software_environments: shared/environments.yaml`)
+    does not load without it. The copies kept in `out/.metadata` and in an
+    archive use this text instead: only the including line is replaced, by the
+    definitions it stands for, with local uris relative to the plan.
+    """
+    try:
+        text = plan_file.read_text()
+        data, source_map = load_yaml_with_source_map(text, name=str(plan_file))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get(_ENVS), str):
+        return None
+    blocks = _read_software_environments(data, plan_file, source_map)
+    span = source_map.get(_ENVS)
+    if blocks is None or span is None:
+        return None
+    lines = text.splitlines(keepends=True)
+    inlined = yaml.safe_dump(blocks, sort_keys=False, default_flow_style=None)
+    return "".join(
+        lines[: span.line - 1] + [inlined] + lines[span.end_line or span.line :]
+    )
 
 
 # Validators
@@ -1214,8 +1313,8 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         Field(
             None,
             description=(
-                "Descriptive metadata per software environment id (api ≥ 0.9.0). "
-                "Not part of summary_hash."
+                "Name and description per software environment id. Not part "
+                "of summary_hash. Requires api_version ≥ 0.9.0."
             ),
         )
     )
@@ -2561,10 +2660,16 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             if self.software_backend == SoftwareBackendEnum.conda:
                 env_path = env.conda
                 field = "conda"
-            elif self.software_backend in [
-                SoftwareBackendEnum.docker,
-                SoftwareBackendEnum.apptainer,
-            ]:
+            elif self.software_backend == SoftwareBackendEnum.docker:
+                # An image reference, not a file: nothing to look for on disk.
+                if not env.docker:
+                    errors.append(
+                        invalid(
+                            f"Software environment with id '{env.id}' does not have a valid backend definition for: '{self.software_backend.value}'."
+                        )
+                    )
+                return errors
+            else:
                 env_path = env.apptainer
 
             if not env_path:
