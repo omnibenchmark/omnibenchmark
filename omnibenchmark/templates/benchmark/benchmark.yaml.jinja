@@ -15,10 +15,15 @@ software_backend: "{{ software_backend }}"
 
 software_environments:
     {{ software_backend }}_env:
-        name: nicely packaged environment
-        description: A more verbose description, for humans reading this
         {% if software_backend == 'envmodules' %}# Replace 'MyModule/1.0.0' with your actual module name from 'module avail'
-        envmodule: MyModule/1.0.0{% else %}{{ software_backend }}: envs/{% if software_backend == 'conda' %}conda.yaml{% elif software_backend == 'apptainer' %}example.sif{% endif %}{% endif %}
+        - {type: envmodules, uri: MyModule/1.0.0}{% else %}- {type: {{ software_backend }}, uri: envs/{% if software_backend == 'conda' %}conda.yaml{% elif software_backend == 'apptainer' %}example.sif{% endif %}}{% endif %}
+
+# Names and descriptions, for humans reading this
+
+software_environments_metadata:
+    {{ software_backend }}_env:
+        name: nicely packaged environment
+        description: A more verbose description
 
 # Stages and modules for your benchmark
 

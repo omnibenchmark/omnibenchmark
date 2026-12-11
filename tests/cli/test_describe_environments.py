@@ -126,3 +126,17 @@ def test_parse_error_reported(tmp_path):
     result = _run(plan)
     assert result.exit_code == 1
     assert "unknown backend type 'pip'" in result.output
+
+
+@pytest.mark.short
+def test_host_has_no_active_backend_legend(tmp_path):
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(
+        HEADER
+        + 'api_version: "0.9.0"\nsoftware_backend: host\n'
+        + "software_environments:\n  py:\n    - {type: conda, uri: envs/py.yaml}\n"
+        + MODULES.replace("        software_environment: r\n", "")
+    )
+    result = _run(plan)
+    assert result.exit_code == 0, result.output
+    assert "py" in result.output and "active backend" not in result.output

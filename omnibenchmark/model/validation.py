@@ -576,7 +576,7 @@ class BenchmarkValidator:
         none_declared = not env_ids and not is_host
         omitted = False
 
-        def check(env_id: Optional[str], what: str, path: str) -> None:
+        def check(env_id: Optional[str], what: str, path: str, of: str = "") -> None:
             nonlocal omitted
             if env_id is None:
                 omitted = True
@@ -587,14 +587,14 @@ class BenchmarkValidator:
                             "omitted only when exactly one software environment "
                             "is declared or software_backend is host.",
                             path,
-                            code="missing-field",
+                            code="unknown-environment",
                         )
                     )
             elif env_id not in env_ids:
                 errors.append(
                     Finding(
-                        f"Software environment with id '{env_id}' for {what} is "
-                        "not declared. It should be listed as part of the stanza "
+                        f"Software environment with id '{env_id}'{of} is not "
+                        "declared. It should be listed as part of the stanza "
                         "software_environments within the benchmarking YAML header.",
                         path,
                         token=env_id,
@@ -630,6 +630,7 @@ class BenchmarkValidator:
                     collector.software_environment,
                     f"metric collector '{collector.id}'",
                     f"metric_collectors[{collector_idx}].software_environment",
+                    of=f" for metric collector '{collector.id}'",
                 )
 
                 # Validate metric collector inputs
@@ -660,7 +661,7 @@ class BenchmarkValidator:
                     f"'{getattr(backend, 'value', backend)}': no environment is "
                     "declared, so modules have none to run in.",
                     "software_environments",
-                    code="missing-field",
+                    code="unknown-environment",
                 )
             )
 

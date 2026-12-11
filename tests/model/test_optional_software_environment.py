@@ -86,7 +86,7 @@ class TestSoleEnvironment:
         assert _module(_plan(envs=["py"], module_env="py")).software_environment == "py"
 
     def test_explicit_undeclared_ref_still_fails(self):
-        with pytest.raises(ERRORS, match="'pyy' for module 'D1' is not declared"):
+        with pytest.raises(ERRORS, match="'pyy' is not declared"):
             _plan(envs=["py"], module_env="pyy")
 
 
@@ -110,8 +110,10 @@ class TestSeveralEnvironments:
         assert b.metric_collectors[0].software_environment == "py"
 
     def test_omitted_with_no_environments_block_is_an_error(self):
-        with pytest.raises(ERRORS, match="software_environment for module 'D1'"):
-            _plan(envs=None)
+        # Said once, not once per module.
+        with pytest.raises(ERRORS, match="`software_environments` is required") as e:
+            _plan(envs=None, with_collector=True)
+        assert "Missing software_environment" not in str(e.value)
 
 
 @pytest.mark.short
@@ -130,7 +132,7 @@ class TestHostBackend:
         assert _module(_plan(backend="host", envs=["py"])).software_environment == "py"
 
     def test_explicit_undeclared_ref_still_fails(self):
-        with pytest.raises(ERRORS, match="'pyy' for module 'D1' is not declared"):
+        with pytest.raises(ERRORS, match="'pyy' is not declared"):
             _plan(backend="host", envs=["py", "r"], module_env="pyy")
 
 
@@ -144,5 +146,5 @@ def test_host_resolver_skips_env_lookup(tmp_path, caplog):
         output_dir=tmp_path, software_backend=SoftwareBackendEnum.host
     )
     with caplog.at_level("WARNING"):
-        assert resolver._resolve_environment("", "D1") is None
+        assert resolver.resolve_environment("", "D1") is None
     assert caplog.records == []

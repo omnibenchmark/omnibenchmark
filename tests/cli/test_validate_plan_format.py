@@ -213,7 +213,11 @@ class TestLocatedReferences:
             "software_environment: host, "
             "repository: {url: https://example.org/r, commit: abc}}\n"
         )
-        return GOOD.replace("0.3.0", api) + (
+        good = GOOD.replace("0.3.0", api)
+        if api == "0.9.0":
+            # The form of 0.9.0; the older one is a deprecation warning there.
+            good = good.replace("host: {description: h}", "host: []")
+        return good + (
             "  - id: method\n    inputs: [counts]\n    modules:\n"
             f"      - {{id: m, {module}"
             "    outputs:\n      - {id: res, path: r.json}\n"

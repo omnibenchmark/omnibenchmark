@@ -152,9 +152,12 @@ software_environments_metadata:          # Optional
 - `type` is one of `conda`, `apptainer`, `docker`, `envmodules`. Each may
   appear once per environment.
 - `uri` is a conda file, an apptainer image (local path or URL), a docker image
-  or an environment module name.
-- No other keys are accepted. The pre-0.9 mapping form (`conda:`, `apptainer:`,
-  `description:` …) is rejected at 0.9.0, and the list form below 0.9.0.
+  or an environment module name. A local conda file or apptainer image lies
+  in the plan's directory or below it; a path that leaves it is an error.
+- There is no `easyconfig` type: the easybuild backend no longer exists.
+- No other keys are accepted. The list form is rejected below 0.9.0. The
+  pre-0.9 mapping form (`conda:`, `apptainer:`, `description:` …) still loads
+  at 0.9.0 with a deprecation warning; the two forms do not mix in one plan.
 - `software_environments_metadata` takes `name` and `description` per declared
   environment. It has no runtime effect and is not part of `summary_hash`, so
   editing a description does not invalidate artifacts.
@@ -180,13 +183,18 @@ software_environments_metadata:              # Optional
 - The file holds `software_environments:` and, optionally,
   `software_environments_metadata:`, nothing else. Metadata sits beside the
   definitions: a plan that includes a file may not declare its own.
-- The path is relative to the plan file; a plan loaded from a YAML string
-  cannot include one.
+- The file uses the list form only, and does not name another file.
+- The path is relative to the plan file and stays in the plan's directory or
+  below it; a plan loaded from a YAML string cannot include one.
 - Local `uri`s inside the file (conda files, apptainer images that are not
   URLs, not absolute) are relative to the included file.
 - The include is resolved before validation. `summary_hash` covers the
-  resolved environments, not the path: editing the file changes the hash, and
-  an included plan hashes the same as the equivalent inline one.
+  environment ids and their uris, with local uris written relative to the
+  plan. It covers neither the path of the included file nor the contents of
+  the files the uris name: editing a conda file in place does not change the
+  hash, as for an inline plan.
+- The plan copy that `ob run` keeps in the output directory, and the plan in
+  an `ob archive`, have the definitions inline, so each loads without the file.
 - Errors in the file report its name and line.
 
 #### Environment Resolution
