@@ -5,21 +5,17 @@ after that stage is then run with `--use-snapshots` into a fresh out dir: the
 nodes of the snapshot are taken from it, the rest is computed.
 """
 
-import os
 import re
 import shutil
 from pathlib import Path
 
 import pytest
 
+from omnibenchmark.slices import _squashfuse
 from tests.cli.cli_setup import OmniCLISetup
 from tests.e2e.common import E2ETestRunner
 
-_FUSE = (
-    os.path.exists("/dev/fuse")
-    and shutil.which("mksquashfs")
-    and (shutil.which("squashfuse_ll") or shutil.which("squashfuse"))
-)
+_SQUASHFS = shutil.which("mksquashfs") and shutil.which("unsquashfs")
 
 
 def _ob(tmp_path: Path, *args: str) -> str:
@@ -36,7 +32,7 @@ def _ob(tmp_path: Path, *args: str) -> str:
         ["--until", "join"],
         pytest.param(
             ["--until", "join", "--squashfs"],
-            marks=pytest.mark.skipif(not _FUSE, reason="needs fuse and squashfs"),
+            marks=pytest.mark.skipif(not _SQUASHFS, reason="needs squashfs-tools"),
         ),
         ["--until", "join", "--group-by", "data"],
     ],
@@ -87,7 +83,9 @@ def test_run_from_snapshot(tmp_path, bundled_repos, keep_files, pack_args):
         for first in runner.out_dir.glob("data.*/shallow.*/join.*/performance.txt"):
             second = out2 / first.relative_to(runner.out_dir)
             assert second.read_text() == first.read_text()
-            assert second.is_symlink() == ("--squashfs" in pack_args)
+            # An image is mounted where FUSE allows it, else extracted.
+            mounted = "--squashfs" in pack_args and _squashfuse() is not None
+            assert second.is_symlink() == mounted
         assert len(list(out2.glob("data.*/metrics.MC.*/report.R1.*/R1_r.json"))) == 2
 
         # A lineage.json from a snapshot names its files relative to out/; one

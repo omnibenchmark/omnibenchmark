@@ -218,17 +218,20 @@ A node directory holds three kinds of file:
 
 ## 5. Implementation notes
 
-State of `feat/slice-snapshots` (based on `integ/0.8`), verified on `tests/e2e/configs/15_flat_layout.yaml` with Snakemake 9.6 and the host backend:
+State of `feat/slice-snapshots` (rebased on main, 2026-12-11), verified on `tests/e2e/configs/15_flat_layout.yaml` with Snakemake 9.6 and the host backend:
 
 - §3.1–§3.7 are implemented in `omnibenchmark/slices.py`, with hooks in `cli/run.py`, `cli/archive.py`, `cli/config.py` and `cli/slice.py`.
 - Regression test: `tests/e2e/test_19_snapshots.py` (a base and a snapshot above it, tar.gz and squashfs, then a changed plan run from them).
 - A full snapshot gives a run with 0 jobs. After a parameter change in a late stage, a snapshot up to an earlier stage still matches and only the later nodes run. The same holds for a mounted `.sqfs`, and for a base `.sqfs` under a `.tar.gz` that has it as base.
 - Snakemake did not rerun present nodes although `out/.snakemake` was empty, for extracted files and for symlinks. The symlinks carry the mtimes of their targets.
 - `mksquashfs` ≥ 4.5 is needed (it reads the tar stream). `squashfuse_ll` is looked up on `PATH` and in apptainer's `libexec`.
-- Not exercised: extraction of a `.sqfs` without FUSE, a base chain deeper than two, container backends end to end.
+- Without FUSE a `.sqfs` is extracted with `unsquashfs`; the e2e test takes whichever path the machine allows.
+- A node with a `failure.json` (design 014) is refused at pack time: under `-k` its rule exits 0 and leaves empty outputs.
+- Not exercised: a base chain deeper than two, container backends end to end.
 
 ## 6. Deferred
 
+- **Nodes below a `foreach` output (design 013).** One rule stands for several of them, so it leaves no key; `nodes.json` marks them `keyed: false` and packing refuses them.
 - **Data remotes (§3.8).** None is implemented. `dir` and `http` first; the `zenodo` and `thoa` rows are from their documentation and client, not from a test.
 - **Run record.** Which nodes came from which snapshot, in `runs.jsonl`.
 - **Content hashes and run-record manifests (§3.9).**

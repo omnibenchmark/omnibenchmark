@@ -79,7 +79,7 @@ Snakemake; a variable you already exported in the shell wins over the file.
 
 | Key | Meaning | Sets | Default |
 |---|---|---|---|
-| `cache` | Existing directory where conda environments are built | `SNAKEMAKE_CONDA_PREFIX` | unset: environments are built inside each output directory (`out/.snakemake/conda`) |
+| `cache` | Existing directory where conda environments are built | `SNAKEMAKE_CONDA_PREFIX` | unset: `.ob/conda-cache` next to the plan, shared by every output directory of that plan |
 | `channel_alias` | Base URL of a conda channel mirror | `CONDA_CHANNEL_ALIAS` | unset |
 | `proxy` | `http(s)://host:port` forward proxy | `HTTP_PROXY`, `HTTPS_PROXY` | unset |
 
@@ -103,6 +103,14 @@ URLs are not affected.
 
 **`proxy`** is for compute nodes without direct internet access. Module jobs
 inherit it too.
+
+### `[snapshots]`: where snapshots are kept
+
+| Key | What it is | Default |
+|---|---|---|
+| `path` | Directory `ob archive --until` writes snapshots to and `ob run --use-snapshots` reads them from; relative to the plan | `snapshots/` next to the plan |
+
+`ob config --local KEY VALUE` writes to `.ob/config` in the current directory, which is read only for `snapshots.path` and wins over your own config there. Git ignores `.ob/`. See [Start a run from a snapshot](howto.md#start-a-run-from-a-snapshot).
 
 ## For developers
 

@@ -309,6 +309,8 @@ class SnakemakeGenerator:
         self._groups: list = []
         self._foreach_producers: list = []
         self._node_keys: dict = {}
+        #: Ids of the nodes whose rule leaves no key; no snapshot holds them.
+        self.unkeyed: set = set()
 
     def generate_snakefile(self, nodes: List[ResolvedNode], output_path: Path):
         """Write a complete Snakefile to *output_path*."""
@@ -332,10 +334,15 @@ class SnakemakeGenerator:
             )
         from omnibenchmark.slices import node_keys
 
-        # A rule that stands for several nodes writes no key: the nodes below
-        # a foreach output are not in a snapshot (design 017 §6).
-        keys = node_keys(nodes, Path(output_path).parent)
-        self._node_keys = {k: v for k, v in keys.items() if k not in covered}
+        # A rule that stands for several nodes writes no key, so the nodes
+        # below a foreach output are in no snapshot (design 017 §6). Nor do
+        # rules before 0.8.0: they keep their text so existing trees do not
+        # rerun.
+        self._node_keys = {}
+        if self.api_version >= APIVersion.V0_8_0:
+            keys = node_keys(nodes, Path(output_path).parent)
+            self._node_keys = {k: v for k, v in keys.items() if k not in covered}
+        self.unkeyed = {n.id for n in nodes} - set(self._node_keys)
         with open(output_path, "w") as f:
             self._write_header(f)
             self._write_foreach_header(f)
@@ -872,11 +879,10 @@ class SnakemakeGenerator:
         return [f"echo '{body}' > $OUTPUT_DIR/lineage.json"]
 
     def _node_key_lines(self, node: ResolvedNode) -> list:
-        """From 0.8, the rule leaves the node's key (design 017 §3.1) next to
-        its outputs, so a snapshot can tell which plan produced a directory.
-        Earlier rules keep their text so existing trees do not rerun."""
+        """The rule leaves the node's key (design 017 §3.1) next to its
+        outputs, so a snapshot can tell which plan produced a directory."""
         key = self._node_keys.get(node.id)
-        if not key or self.api_version < APIVersion.V0_8_0:
+        if not key:
             return []
         return [f"echo {key} > $OUTPUT_DIR/{KEY_FILE}"]
 
