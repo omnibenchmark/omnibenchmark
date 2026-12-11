@@ -5,6 +5,8 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 
 ## Unreleased
 
+- feat: snapshots (experimental, design 017, #404): `ob archive --until STAGE [--group-by STAGE] [--base-until STAGE] [--squashfs]` packs part of a finished run as one tar.gz or squashfs file; `ob run --use-snapshots` starts from the files that match the plan, node for node, and computes the rest. `ob config --local` reads and writes `.ob/config` next to the plan; `snapshots.path` sets where snapshots are kept. From api 0.8.0 each rule leaves a `.key` file in its node directory
+- feat: without `conda.cache`, conda environments are built in `<plan dir>/.ob/conda-cache` and shared by every out dir of the plan, not once per out dir
 - feat: `gather: {from: x, group_by: [S, T]}` groups by the node of S and the module and parameters at T, merging the stages between them; with `path`, each job nests in a `T.module[.param]` directory (api 0.9.0, design 010 §3.2.2, 007 §3.1.6, #428)
 - feat: api_version 0.9.0; `ob create benchmark` writes the latest api_version (#428)
 - feat: a failed module leaves `failure.json` in its node directory; with `-k` the run continues and a gather runs on the members that succeeded; `ob run --timeout`, `--retry-failed`, and exit 4 when the run finished with failed nodes (api 0.8.0, design 014, #427)
