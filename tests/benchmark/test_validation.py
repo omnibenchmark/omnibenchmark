@@ -56,7 +56,9 @@ SOFTWARE.
 """
 
     # Create valid omnibenchmark.yaml
-    omnibenchmark_content = """name: test-bioinformatics-tool
+    omnibenchmark_content = """entrypoints:
+  default: run.py
+name: test-bioinformatics-tool
 version: 1.0.0
 description: A comprehensive test tool for bioinformatics analysis
 type: method

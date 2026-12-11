@@ -14,7 +14,6 @@ The resolver acts as the bridge between abstract models (Benchmark, Module)
 and concrete execution entities (ResolvedModule, ResolvedNode).
 """
 
-import difflib
 import logging
 import shlex
 import shutil
@@ -22,7 +21,6 @@ import threading
 from pathlib import Path
 from typing import Optional, Dict
 
-import yaml
 
 from omnibenchmark.git import clone_module_v2, get_or_update_cached_repo
 from omnibenchmark.git.cache import (
@@ -31,6 +29,12 @@ from omnibenchmark.git.cache import (
     resolve_local_path,
 )
 from omnibenchmark.model import Module, SoftwareBackendEnum, SoftwareEnvironment
+from omnibenchmark.core.module_config import load_module_config
+from omnibenchmark.model.module_config import (
+    DEFAULT_ENTRYPOINT,
+    MODULE_CONFIG_FILE,
+    ModuleConfigError,
+)
 from omnibenchmark.model.resolved import ResolvedModule, ResolvedEnvironment
 
 
@@ -287,7 +291,7 @@ class ModuleResolver:
                 raise RuntimeError(f"Failed to clone module '{module_id}': {e}")
 
         # Dereference entrypoint
-        entrypoint_key = module.repository.entrypoint or "default"
+        entrypoint_key = module.repository.entrypoint or DEFAULT_ENTRYPOINT
         try:
             entrypoint = self._read_entrypoint(
                 actual_work_dir, module_id, entrypoint_key
@@ -703,31 +707,23 @@ class ModuleResolver:
 
     def _list_entrypoints(self, module_dir: Path) -> list:
         """
-        Return all entrypoint paths declared in the module's config.
+        Return all entrypoint values declared in the module's omnibenchmark.yaml.
 
-        Reads every value from `entrypoints:` in omnibenchmark.yaml. Returns
-        relative paths.
+        Best-effort: a missing or unusable file gives none.
         """
-        yaml_path = module_dir / "omnibenchmark.yaml"
-        if yaml_path.exists():
-            try:
-                with open(yaml_path, "r") as f:
-                    config = yaml.safe_load(f)
-                entrypoints = (config or {}).get("entrypoints")
-                if isinstance(entrypoints, dict):
-                    return [str(v) for v in entrypoints.values()]
-            except yaml.YAMLError:
-                return []
-        return []
+        try:
+            return list(load_module_config(module_dir).entrypoints.values())
+        except (FileNotFoundError, ModuleConfigError):
+            return []
 
     def _read_entrypoint(
-        self, module_dir: Path, module_id: str, entrypoint_key: str = "default"
+        self,
+        module_dir: Path,
+        module_id: str,
+        entrypoint_key: str = DEFAULT_ENTRYPOINT,
     ) -> str:
         """
-        Read entrypoint from omnibenchmark.yaml.
-
-        This implements the same logic as execution.py::_read_entrypoint
-        but returns the entrypoint path instead of executing it.
+        Read an entrypoint from the module's omnibenchmark.yaml.
 
         Args:
             module_dir: Path to module directory
@@ -735,77 +731,38 @@ class ModuleResolver:
             entrypoint_key: Key to look up in the entrypoints dict (default: "default")
 
         Returns:
-            Entrypoint path relative to module_dir
+            The entrypoint as the file writes it: a script relative to
+            module_dir, after an optional launcher.
 
         Raises:
             ValueError: With a descriptive message when the entrypoint cannot be resolved
         """
-        # Try new-style omnibenchmark.yaml first
-        yaml_path = module_dir / "omnibenchmark.yaml"
-        # Why an omnibenchmark.yaml that exists gives no entrypoint.
-        no_entrypoints: Optional[str] = None
-        if yaml_path.exists():
-            try:
-                with open(yaml_path, "r") as f:
-                    config = yaml.safe_load(f)
-
-                if isinstance(config, dict) and "entrypoints" in config:
-                    entrypoints = config["entrypoints"]
-                    if isinstance(entrypoints, dict) and entrypoint_key in entrypoints:
-                        entrypoint = entrypoints[entrypoint_key]
-                        logger.debug(
-                            f"Found entrypoint '{entrypoint_key}' in omnibenchmark.yaml: {entrypoint}"
-                        )
-                        return entrypoint
-                    elif isinstance(entrypoints, dict):
-                        available = ", ".join(sorted(entrypoints.keys()))
-                        raise ValueError(
-                            f"Entrypoint '{entrypoint_key}' not found in module '{module_id}'. "
-                            f"Available entrypoints: {available}"
-                        )
-                    else:
-                        raise ValueError(
-                            f"Invalid omnibenchmark.yaml format in '{module_id}'. "
-                            "Expected 'entrypoints' to be a dict."
-                        )
-                no_entrypoints = self._no_entrypoints_message(
-                    config, yaml_path, module_id
+        yaml_path = module_dir / MODULE_CONFIG_FILE
+        try:
+            config = load_module_config(module_dir)
+        except FileNotFoundError:
+            legacy = ""
+            if (module_dir / "config.cfg").exists():
+                legacy = (
+                    " It has a config.cfg, which ob no longer reads: write its "
+                    "SCRIPT as `entrypoints: {default: <SCRIPT>}` in "
+                    f"{MODULE_CONFIG_FILE}."
                 )
-            except yaml.YAMLError as e:
-                raise ValueError(
-                    f"Failed to parse omnibenchmark.yaml in '{module_id}': {e}"
-                )
-
-        if no_entrypoints:
-            raise ValueError(no_entrypoints)
-
-        raise ValueError(
-            f"No configuration file found for module '{module_id}' in {module_dir}. "
-            "Expected omnibenchmark.yaml with an `entrypoints:` mapping "
-            "(config.cfg is no longer supported)."
-        )
-
-    @staticmethod
-    def _no_entrypoints_message(config: object, yaml_path: Path, module_id: str) -> str:
-        """Say why an omnibenchmark.yaml that exists declares no entrypoints.
-
-        A misspelled key, such as `entrypoint:`, is named with the fix.
-        """
-        expected = (
-            "Expected an `entrypoints` mapping, for example "
-            "`entrypoints: {default: run.py}`."
-        )
-        where = f"{yaml_path} of module '{module_id}'"
-        if config is None:
-            return f"{where} is empty. {expected}"
-        if not isinstance(config, dict):
-            return f"{where} is not a mapping. {expected}"
-        keys = [str(key) for key in config]
-        close = difflib.get_close_matches("entrypoints", keys, n=1, cutoff=0.75)
-        if close:
-            return (
-                f"{where} has no `entrypoints` key. Found `{close[0]}`: "
-                f"perhaps you meant `entrypoints`? {expected}"
+            raise ValueError(
+                f"No {MODULE_CONFIG_FILE} found for module '{module_id}' in "
+                f"{module_dir}.{legacy}"
             )
-        found = ", ".join(f"`{key}`" for key in keys) or "none"
-        return f"{where} has no `entrypoints` key (found: {found}). {expected}"
+        except ModuleConfigError as e:
+            raise ValueError(f"{yaml_path} of module '{module_id}': {e}")
+
+        if entrypoint_key not in config.entrypoints:
+            available = ", ".join(sorted(config.entrypoints))
+            raise ValueError(
+                f"Entrypoint '{entrypoint_key}' not found in module '{module_id}'. "
+                f"Available entrypoints: {available}"
+            )
+        entrypoint = config.entrypoints[entrypoint_key]
+        logger.debug(
+            f"Found entrypoint '{entrypoint_key}' in {MODULE_CONFIG_FILE}: {entrypoint}"
+        )
+        return entrypoint

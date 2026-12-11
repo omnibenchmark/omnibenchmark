@@ -275,13 +275,28 @@ class TestValidateOmnibenchmarkYaml:
     def test_validate_omnibenchmark_yaml_exists(self, tmp_path):
         """Test validation when omnibenchmark.yaml exists."""
         yaml_file = tmp_path / "omnibenchmark.yaml"
-        yaml_file.write_text("name: test_module\nversion: '1.0.0'\n")
+        yaml_file.write_text("entrypoints:\n  default: run.py\n")
+        (tmp_path / "run.py").write_text("")
 
         result = ValidationResult("test_module")
         _validate_omnibenchmark_yaml(tmp_path, result)
 
         assert result.omnibenchmark_yaml_exists
         assert result.omnibenchmark_yaml_valid
+
+    @pytest.mark.short
+    def test_validate_omnibenchmark_yaml_without_entrypoints(self, tmp_path):
+        """A file that exists but names no entrypoint is not valid."""
+        (tmp_path / "omnibenchmark.yaml").write_text("entrypoint:\n  default: run.py\n")
+
+        result = ValidationResult("test_module")
+        _validate_omnibenchmark_yaml(tmp_path, result)
+
+        assert result.omnibenchmark_yaml_exists
+        assert not result.omnibenchmark_yaml_valid
+        assert any(
+            "perhaps you meant `entrypoints`" in e for e in result.validation_errors
+        )
 
     @pytest.mark.short
     def test_validate_omnibenchmark_yaml_missing(self, tmp_path):

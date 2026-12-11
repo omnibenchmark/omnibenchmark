@@ -67,3 +67,23 @@ def test_output_makes_the_folder_and_says_when_it_cannot_write(tmp_path):
     result = CliRunner().invoke(cli, ["schema", "-o", str(blocked / "a.json")])
     assert result.exit_code == 1
     assert "Cannot write" in result.output
+
+
+@pytest.mark.short
+def test_module_prints_the_schema_of_omnibenchmark_yaml():
+    from omnibenchmark.cli.schema import module_schema_document
+    from omnibenchmark.model.module_config import module_json_schema
+
+    result = CliRunner().invoke(cli, ["schema", "--module"])
+    assert result.exit_code == 0
+    assert result.stdout == module_schema_document() + "\n"
+    document = json.loads(result.stdout)
+    assert "--module" in document.pop("$comment")
+    assert document == module_json_schema()
+
+
+@pytest.mark.short
+def test_module_takes_no_api_version():
+    result = CliRunner().invoke(cli, ["schema", "--module", "--api-version", "0.8.0"])
+    assert result.exit_code == 2
+    assert "no api_version" in result.output

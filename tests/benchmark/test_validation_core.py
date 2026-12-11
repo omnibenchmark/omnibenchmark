@@ -603,6 +603,8 @@ SOFTWARE.
 """
 
         omnibenchmark_content = """
+entrypoints:
+  default: run.py
 name: test-software-package
 version: 1.0.0
 description: A comprehensive test software package

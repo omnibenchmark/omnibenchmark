@@ -203,6 +203,7 @@ class TestValidateModule:
 
         if omnibenchmark_content:
             (module_dir / "omnibenchmark.yaml").write_text(omnibenchmark_content)
+            (module_dir / "run.sh").write_text("#!/bin/sh\n")
 
         if create_files:
             for filename in create_files:
@@ -226,7 +227,7 @@ authors:
 license: MIT
 """
             license_content = "MIT License\n\nCopyright (c) 2023"
-            omnibenchmark_content = "name: test_module\nversion: '1.0.0'"
+            omnibenchmark_content = "entrypoints:\n  default: run.sh\n"
 
             module_dir = self.create_test_module(
                 temp_path, citation_content, license_content, omnibenchmark_content
@@ -357,7 +358,7 @@ license: MIT
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             license_content = "MIT License"
-            omnibenchmark_content = "name: test_module\nversion: '1.0.0'"
+            omnibenchmark_content = "entrypoints:\n  default: run.sh\n"
 
             module_dir = self.create_test_module(
                 temp_path,
@@ -568,7 +569,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """)
 
+            (module_dir / "run.sh").write_text("#!/bin/sh\n")
             (module_dir / "omnibenchmark.yaml").write_text("""
+entrypoints:
+  default: run.sh
 name: complete_test_module
 version: "1.0.0"
 description: A complete test module for validation

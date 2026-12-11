@@ -58,6 +58,7 @@ entrypoints:
   default: run.sh
 """
     (module_dir / "omnibenchmark.yaml").write_text(omnibenchmark_content)
+    (module_dir / "run.sh").write_text("#!/bin/sh\n")
 
     return module_dir
 
@@ -364,6 +365,43 @@ license: MIT
         assert "omnibenchmark.yaml" in result.stdout
 
     @pytest.mark.short
+    def test_validate_module_with_legacy_config_cfg(self, cli_setup, temp_dir):
+        """A module with only a config.cfg fails: ob no longer reads that file."""
+        module_dir = temp_dir / "test_module"
+        module_dir.mkdir()
+
+        # Create CITATION.cff
+        citation_content = """cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+title: Test Module
+authors:
+  - family-names: Doe
+    given-names: John
+license: MIT
+"""
+        (module_dir / "CITATION.cff").write_text(citation_content)
+
+        # Create LICENSE
+        (module_dir / "LICENSE").write_text(
+            "MIT License\n\nPermission is hereby granted..."
+        )
+
+        # Create legacy config.cfg instead of omnibenchmark.yaml
+        config_content = """[MODULE]
+name = test_module
+version = 1.0.0
+"""
+        (module_dir / "config.cfg").write_text(config_content)
+
+        result = cli_setup.call(
+            ["validate", "module", str(module_dir)],
+            cwd=str(temp_dir),
+        )
+
+        assert result.returncode == 1
+        assert "config.cfg, which ob no longer reads" in result.stdout
+
+    @pytest.mark.short
     def test_validate_module_all_valid(self, cli_setup, mock_module_dir, temp_dir):
         """Test validate module command with all valid files."""
         result = cli_setup.call(
@@ -423,6 +461,7 @@ entrypoints:
   default: run.sh
 """
         (module_dir / "omnibenchmark.yaml").write_text(omnibenchmark_content)
+        (module_dir / "run.sh").write_text("#!/bin/sh\n")
 
         result = cli_setup.call(
             ["validate", "module", str(module_dir)],
@@ -441,7 +480,10 @@ entrypoints:
 
         # Only create LICENSE and omnibenchmark.yaml
         (module_dir / "LICENSE").write_text("MIT License")
-        (module_dir / "omnibenchmark.yaml").write_text("name: test\nversion: 1.0.0")
+        (module_dir / "omnibenchmark.yaml").write_text(
+            "entrypoints:\n  default: run.sh\n"
+        )
+        (module_dir / "run.sh").write_text("#!/bin/sh\n")
 
         result = cli_setup.call(
             ["validate", "module", str(module_dir), "--strict"],
@@ -466,7 +508,10 @@ authors:
     given-names: John
 """
         (module_dir / "CITATION.cff").write_text(citation_content)
-        (module_dir / "omnibenchmark.yaml").write_text("name: test\nversion: 1.0.0")
+        (module_dir / "omnibenchmark.yaml").write_text(
+            "entrypoints:\n  default: run.sh\n"
+        )
+        (module_dir / "run.sh").write_text("#!/bin/sh\n")
 
         result = cli_setup.call(
             ["validate", "module", str(module_dir)],
@@ -485,7 +530,10 @@ authors:
         # Create invalid YAML
         (module_dir / "CITATION.cff").write_text("invalid: yaml: [")
         (module_dir / "LICENSE").write_text("MIT License")
-        (module_dir / "omnibenchmark.yaml").write_text("name: test\nversion: 1.0.0")
+        (module_dir / "omnibenchmark.yaml").write_text(
+            "entrypoints:\n  default: run.sh\n"
+        )
+        (module_dir / "run.sh").write_text("#!/bin/sh\n")
 
         result = cli_setup.call(
             ["validate", "module", str(module_dir), "--strict"],

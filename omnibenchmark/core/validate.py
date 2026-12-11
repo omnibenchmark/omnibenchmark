@@ -11,7 +11,9 @@ from omnibenchmark.core.repository_utils import (
     get_module_repository_info,
     resolve_module_repository,
 )
+from omnibenchmark.core.module_config import lint_module_config
 from omnibenchmark.model.module import ModuleMetadata
+from omnibenchmark.model.module_config import MODULE_CONFIG_FILE
 import spdx_license_list
 
 logger = logging.getLogger(__name__)
@@ -318,29 +320,22 @@ def _validate_license_consistency(result: ValidationResult):
 
 
 def _validate_omnibenchmark_yaml(repo_path: Path, result: ValidationResult):
-    """Validate omnibenchmark.yaml file."""
-    omnibenchmark_file = repo_path / "omnibenchmark.yaml"
-
+    """Validate the module's omnibenchmark.yaml, by the rules `ob run` reads it by."""
+    omnibenchmark_file = repo_path / MODULE_CONFIG_FILE
     if not omnibenchmark_file.exists():
-        result.add_warning("omnibenchmark.yaml file not found")
+        result.add_error(f"{MODULE_CONFIG_FILE} file not found")
         return
 
     result.omnibenchmark_yaml_exists = True
-
-    try:
-        with open(omnibenchmark_file, "r", encoding="utf-8") as f:
-            omnibenchmark_data = yaml.safe_load(f)
-
-        # Basic validation - just check it's valid YAML and is a dict
-        if isinstance(omnibenchmark_data, dict):
-            result.omnibenchmark_yaml_valid = True
+    diagnostics = lint_module_config(omnibenchmark_file)
+    for diagnostic in diagnostics:
+        line = f":{diagnostic.span.line}" if diagnostic.span else ""
+        message = f"{MODULE_CONFIG_FILE}{line}: {diagnostic.message}"
+        if diagnostic.is_error:
+            result.add_error(message)
         else:
-            result.add_warning("omnibenchmark.yaml should contain a YAML object")
-
-    except yaml.YAMLError as e:
-        result.add_warning(f"Invalid YAML syntax in omnibenchmark.yaml: {e}")
-    except Exception as e:
-        result.add_warning(f"Failed to read omnibenchmark.yaml: {e}")
+            result.add_warning(message)
+    result.omnibenchmark_yaml_valid = not any(d.is_error for d in diagnostics)
 
 
 def _detect_license_from_content(content: str) -> Optional[str]:
