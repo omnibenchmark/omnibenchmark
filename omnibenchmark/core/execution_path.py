@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Literal, Union, get_args
 from omnibenchmark.core import Benchmark, BenchmarkNode
 from omnibenchmark.model.benchmark import Repository
+from omnibenchmark.model.failure import FAILURE_FILE
 from omnibenchmark.model.repo import get_repo_hash
 from abc import ABCMeta, abstractmethod
 
@@ -75,6 +76,10 @@ class LocalArtifactFile(ArtifactFile):
         self.file_path = Path(file_path)
 
     def exists(self):
+        # With -k a failed node leaves empty placeholders next to its
+        # failure.json (design 014): those are not outputs.
+        if (self.file_path.parent / FAILURE_FILE).exists():
+            return False
         return self.file_path.is_file()
 
     def is_empty(self):

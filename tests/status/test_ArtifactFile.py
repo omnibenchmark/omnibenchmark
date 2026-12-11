@@ -123,3 +123,13 @@ def test_create_artifact_file_with_custom_implementation(tmp_path):
 
     # Reset to default
     ArtifactFileConfig._implementation = None
+
+
+@pytest.mark.short
+def test_local_artifact_file_of_a_failed_node_does_not_exist(tmp_path):
+    """With -k a failed node leaves empty placeholders (design 014)."""
+    out = tmp_path / "out.txt"
+    out.write_text("")
+    (tmp_path / "failure.json").write_text("{}")
+    artifact_file = LocalArtifactFile(file_path=out)
+    assert not artifact_file.exists() and not artifact_file.is_empty()

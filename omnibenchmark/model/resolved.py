@@ -13,6 +13,7 @@ Design Principles:
 - Self-contained: Contains all information needed for execution
 """
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -498,3 +499,9 @@ class ResolvedMetricCollector:
     def __repr__(self) -> str:
         """Detailed representation."""
         return f"ResolvedMetricCollector({self.id})"
+
+
+def node_directory(node) -> str:
+    """A node's directory relative to out/: `node_dir`, else its first
+    output's directory ("" when it has neither)."""
+    return node.node_dir or os.path.dirname(next(iter(node.outputs.values()), ""))
