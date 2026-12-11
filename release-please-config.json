@@ -4,6 +4,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
+      "release-as": "0.8.3",
       "package-name": "omnibenchmark",
       "changelog-sections": [
         { "type": "feat", "section": "Features" },
