@@ -9,6 +9,22 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 - feat: api_version 0.9.0; `ob create benchmark` writes the latest api_version (#428)
 - feat: a failed module leaves `failure.json` in its node directory; with `-k` the run continues and a gather runs on the members that succeeded; `ob run --timeout`, `--retry-failed`, and exit 4 when the run finished with failed nodes (api 0.8.0, design 014, #427)
 
+## [0.8.3](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.2...v0.8.3) (2026-12-11)
+
+
+### Features
+
+* {a..b} ranges in parameter values  ([#400](https://github.com/omnibenchmark/omnibenchmark/issues/400)) ([3437f57](https://github.com/omnibenchmark/omnibenchmark/commit/3437f57b33cb6d60a90afb45244cfd382409d9c3))
+* **gather:** group_by takes a list of stages (api 0.9.0) ([#428](https://github.com/omnibenchmark/omnibenchmark/issues/428)) ([b7a65fa](https://github.com/omnibenchmark/omnibenchmark/commit/b7a65fa95b07c54f5e21e9f161588fe9e06389cf))
+* **run:** record node failures and timeouts; with -k a gather runs on the members that succeeded ([#427](https://github.com/omnibenchmark/omnibenchmark/issues/427)) ([9069b0e](https://github.com/omnibenchmark/omnibenchmark/commit/9069b0e7477e2d422708eb4f9cca11218709096b))
+* **validate:** check a module's omnibenchmark.yaml with located findings ([#455](https://github.com/omnibenchmark/omnibenchmark/issues/455)) ([0264ccf](https://github.com/omnibenchmark/omnibenchmark/commit/0264ccfcdfae4a38bb9e8818dc65c837176c8f78))
+
+
+### Bug fixes
+
+* **run:** clearer error when a module's omnibenchmark.yaml has no entrypoints ([#451](https://github.com/omnibenchmark/omnibenchmark/issues/451)) ([a7e2e90](https://github.com/omnibenchmark/omnibenchmark/commit/a7e2e90358bf46cb29fc805730e884785761fc69))
+* **validate:** locate list-form group_by errors ([#458](https://github.com/omnibenchmark/omnibenchmark/issues/458)) ([470b5ef](https://github.com/omnibenchmark/omnibenchmark/commit/470b5ef6d1629b6850835e2f467dcde57a97c851))
+
 ## [0.8.2](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.1...v0.8.2) (2026-12-07)
 
 
