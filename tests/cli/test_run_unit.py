@@ -15,6 +15,7 @@ from omnibenchmark.cli.run import (
     _run_benchmark,
     _run_snakemake,
     _with_mem_budget,
+    _without_code_trigger,
     run,
 )
 from omnibenchmark.backend.snakemake import with_container_binds
@@ -1184,3 +1185,11 @@ def test_setup_step(line, step):
     from omnibenchmark.cli.run import _setup_step
 
     assert _setup_step(line) == step
+
+
+@pytest.mark.short
+def test_without_code_trigger():
+    triggers = ["--rerun-triggers", "mtime", "params", "input", "software-env"]
+    assert _without_code_trigger(["--forceall"]) == ["--forceall"] + triggers
+    for own in (["--rerun-triggers", "mtime"], ["--rerun-triggers=mtime"]):
+        assert _without_code_trigger(own) == own
