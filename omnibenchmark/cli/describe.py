@@ -8,6 +8,7 @@ from typing import Any, List, Optional
 
 import click
 import json
+import yaml
 
 from jinja2 import Environment, FileSystemLoader
 from pathlib import Path
@@ -18,9 +19,11 @@ from omnibenchmark.core import BenchmarkExecution
 from omnibenchmark.constants import STATUS_REPORT_FILE
 from omnibenchmark.dag import get_node_attributes
 from omnibenchmark.model.benchmark import Benchmark
+from omnibenchmark.model.symbols import plan_symbols, symbol_lines
 
 from omnibenchmark.logging import logger
 from .debug import add_debug_option
+from .plan_input import plan_input
 
 
 def _rows_to_html_table(
@@ -86,17 +89,53 @@ def snakemake_graph(ctx, benchmark: str):
 
 @add_debug_option
 @describe.command("plan")
-@click.argument("benchmark", type=click.Path(exists=True))
+@click.argument("benchmark", required=False)
 @click.option("--json", "as_json", is_flag=True, help="Print as JSON.")
-def describe_plan(benchmark, as_json):
+@click.option(
+    "--symbols",
+    is_flag=True,
+    help=(
+        "List the ids the plan declares (environments, stages, modules, "
+        "outputs, labels, captures) and where it names them, for editors. "
+        "The plan must be valid YAML; it need not pass `ob validate plan`."
+    ),
+)
+@click.option(
+    "--stdin-filename",
+    metavar="PATH",
+    help=(
+        "With --symbols: read the plan from stdin, e.g. an unsaved editor "
+        "buffer. PATH names it in messages and need not exist."
+    ),
+)
+def describe_plan(benchmark, as_json, symbols, stdin_filename):
     """Print a plan's identity: id, version, api_version, summary_hash, provenance.
 
     summary_hash is the SHA-256 of the plan's execution-relevant fields, the one
     run records carry, so other tools can match runs to a plan file. It reads
     the plan only: no modules are fetched.
 
+    With --symbols, print the ids of the plan and their places instead.
+
     BENCHMARK: Path to benchmark YAML file.
     """
+    if stdin_filename and not symbols:
+        raise click.UsageError("--stdin-filename needs --symbols.")
+    benchmark, content = plan_input(benchmark, stdin_filename)
+
+    if symbols:
+        try:
+            content = Path(benchmark).read_bytes() if content is None else content
+            found = plan_symbols(content.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, RecursionError, yaml.YAMLError) as e:
+            raise click.ClickException(f"Failed to read {benchmark}: {e}")
+        lines = (
+            [json.dumps(found, indent=2)] if as_json else symbol_lines(found, benchmark)
+        )
+        for line in lines:
+            click.echo(line)
+        return
+
     try:
         m = Benchmark.from_yaml(Path(benchmark))
     except Exception as e:

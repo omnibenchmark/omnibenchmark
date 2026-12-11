@@ -195,3 +195,87 @@ def test_describe_plan(tmp_path):
 
     text = runner.invoke(describe, ["plan", str(plan)]).output
     assert f"summary_hash: {info['summary_hash']}" in text
+
+
+SYMBOLS_PLAN = """\
+id: t
+software_environments:
+  host: {description: h}
+stages:
+  - id: data
+    modules:
+      - {id: d, software_environment: host}
+    outputs:
+      - {id: counts, path: counts.json}
+  - id: all
+    inputs: [counts]
+"""
+
+
+@pytest.mark.short
+def test_describe_plan_symbols(tmp_path):
+    """The ids of a plan that need not load, as lines and as JSON."""
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(SYMBOLS_PLAN)
+    from click.testing import CliRunner
+
+    from omnibenchmark.cli.describe import describe
+
+    runner = CliRunner()
+
+    result = runner.invoke(describe, ["plan", str(plan), "--symbols", "--json"])
+    assert result.exit_code == 0, result.output
+    found = json.loads(result.output)
+    assert [s["id"] for s in found["symbols"]] == [
+        "host",
+        "data",
+        "d",
+        "counts",
+        "all",
+    ]
+    assert [r["id"] for r in found["references"]] == ["host", "counts"]
+
+    text = runner.invoke(describe, ["plan", str(plan), "--symbols"]).output
+    assert f"{plan}:5:9: declares stage data" in text
+    assert f"{plan}:11:14: names output counts" in text
+
+
+@pytest.mark.short
+def test_describe_plan_symbols_reads_an_unsaved_plan_from_stdin():
+    from click.testing import CliRunner
+
+    from omnibenchmark.cli.describe import describe
+
+    runner = CliRunner()
+    args = ["plan", "--symbols", "--json", "--stdin-filename", "/nowhere/plan.yaml"]
+    result = runner.invoke(describe, args, input=SYMBOLS_PLAN)
+    assert result.exit_code == 0, result.output
+    assert len(json.loads(result.output)["symbols"]) == 5
+
+    broken = runner.invoke(describe, args, input="stages: [")
+    assert broken.exit_code == 1
+    assert "/nowhere/plan.yaml" in broken.output
+
+    # Bytes that are no UTF-8, and a plan that contains itself.
+    for text in (b"stages: \xff\n", b"stages: &a\n  - *a\n"):
+        unreadable = runner.invoke(describe, args, input=text)
+        assert unreadable.exit_code == 1
+        assert "Failed to read /nowhere/plan.yaml" in unreadable.output
+
+
+@pytest.mark.short
+def test_describe_plan_usage_errors(tmp_path):
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(SYMBOLS_PLAN)
+    from click.testing import CliRunner
+
+    from omnibenchmark.cli.describe import describe
+
+    runner = CliRunner()
+    for args in (
+        ["plan"],
+        ["plan", str(tmp_path / "missing.yaml")],
+        ["plan", "--stdin-filename", "x.yaml"],
+        ["plan", str(plan), "--symbols", "--stdin-filename", "x.yaml"],
+    ):
+        assert runner.invoke(describe, args).exit_code == 2, args
