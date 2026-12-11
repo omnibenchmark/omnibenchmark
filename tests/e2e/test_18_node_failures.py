@@ -86,7 +86,7 @@ def plan(tmp_path):
     repo = tmp_path / "mod"
     repo.mkdir()
     (repo / "node.py").write_text(NODE_PY)
-    (repo / "config.cfg").write_text("[DEFAULT]\nSCRIPT=node.py\n")
+    (repo / "omnibenchmark.yaml").write_text("entrypoints:\n  default: node.py\n")
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(repo)]
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run([*git, "add", "."], check=True)
