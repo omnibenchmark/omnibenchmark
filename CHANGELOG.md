@@ -8,6 +8,9 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 - feat: `gather: {from: x, group_by: [S, T]}` groups by the node of S and the module and parameters at T, merging the stages between them; with `path`, each job nests in a `T.module[.param]` directory (api 0.9.0, design 010 §3.2.2, 007 §3.1.6, #428)
 - feat: api_version 0.9.0; `ob create benchmark` writes the latest api_version (#428)
 - feat: a failed module leaves `failure.json` in its node directory; with `-k` the run continues and a gather runs on the members that succeeded; `ob run --timeout`, `--retry-failed`, and exit 4 when the run finished with failed nodes (api 0.8.0, design 014, #427)
+- feat: api 0.9.0 — a software environment is a list of `{type, uri}` backends, with names and descriptions in a separate `software_environments_metadata` block keyed by environment id (not hashed); `software_environments` may be a path to a YAML file holding both blocks (resolved relative to the plan; local uris relative to that file; hashed by contents)
+- feat: `ob describe environments BENCHMARK` lists each software environment's name, description, available backends (active one marked) and the modules using it
+- feat: `software_environment` on a module or metric collector is optional under `software_backend: host`, which also no longer needs a `software_environments` block; omitting it with more than one environment on another backend is a validation error naming the module (#127)
 
 ## [0.8.3](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.2...v0.8.3) (2026-12-11)
 

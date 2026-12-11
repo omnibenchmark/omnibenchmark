@@ -559,25 +559,57 @@ class BenchmarkValidator:
         return None
 
     def _validate_software_environments(self, errors: List[str]) -> None:
-        """Validate software environment references without checking file paths."""
-        env_ids = {env.id for env in self.software_environments}  # type: ignore
+        """Validate software environment references without checking file paths.
 
-        # Check modules
-        for stage_idx, stage in enumerate(self.stages):  # type: ignore
-            for module_idx, module in enumerate(stage.modules):
-                if module.software_environment not in env_ids:
+        An explicit reference must name a declared environment. An omitted one
+        is filled in when exactly one is declared (see
+        `validate_model_structure_post_init`), and is fine under the host
+        backend, which ignores environments.
+        """
+        from .benchmark import SoftwareBackendEnum
+
+        env_ids = {env.id for env in self.software_environments}  # type: ignore
+        backend = self.software_backend  # type: ignore
+        is_host = backend == SoftwareBackendEnum.host
+        # With no environment declared, every omitted reference has the same
+        # cause: say it once, not once per module.
+        none_declared = not env_ids and not is_host
+        omitted = False
+
+        def check(env_id: Optional[str], what: str, path: str) -> None:
+            nonlocal omitted
+            if env_id is None:
+                omitted = True
+                if not is_host and not none_declared:
                     errors.append(
                         Finding(
-                            f"Software environment with id '{module.software_environment}' is not declared. It should be listed as part of the stanza software_environments within the benchmarking YAML header.",
-                            f"stages[{stage_idx}].modules[{module_idx}].software_environment",
-                            token=module.software_environment,
-                            code="unknown-environment",
-                            suggestion=closest(
-                                module.software_environment,
-                                sorted(env_ids),
-                            ),
+                            f"Missing software_environment for {what}. It may be "
+                            "omitted only when exactly one software environment "
+                            "is declared or software_backend is host.",
+                            path,
+                            code="missing-field",
                         )
                     )
+            elif env_id not in env_ids:
+                errors.append(
+                    Finding(
+                        f"Software environment with id '{env_id}' for {what} is "
+                        "not declared. It should be listed as part of the stanza "
+                        "software_environments within the benchmarking YAML header.",
+                        path,
+                        token=env_id,
+                        code="unknown-environment",
+                        suggestion=closest(env_id, sorted(env_ids)),
+                    )
+                )
+
+        for stage_idx, stage in enumerate(self.stages):  # type: ignore
+            for module_idx, module in enumerate(stage.modules):
+                check(
+                    module.software_environment,
+                    f"module '{module.id}'",
+                    f"stages[{stage_idx}].modules[{module_idx}].software_environment",
+                )
 
         validators = self.validators  # type: ignore
         if validators and validators.env and validators.env not in env_ids:
@@ -594,14 +626,11 @@ class BenchmarkValidator:
         # Check metric collectors
         if self.metric_collectors:  # type: ignore
             for collector_idx, collector in enumerate(self.metric_collectors):  # type: ignore
-                if collector.software_environment not in env_ids:
-                    errors.append(
-                        Finding(
-                            f"Software environment with id '{collector.software_environment}' for metric collector '{collector.id}' is not declared.",
-                            f"metric_collectors[{collector_idx}].software_environment",
-                            code="unknown-environment",
-                        )
-                    )
+                check(
+                    collector.software_environment,
+                    f"metric collector '{collector.id}'",
+                    f"metric_collectors[{collector_idx}].software_environment",
+                )
 
                 # Validate metric collector inputs
                 all_outputs = self.get_outputs()  # type: ignore
@@ -623,6 +652,17 @@ class BenchmarkValidator:
                                 suggestion=closest(input_id, output_ids),
                             )
                         )
+
+        if none_declared and omitted:
+            errors.append(
+                Finding(
+                    f"`software_environments` is required for software_backend "
+                    f"'{getattr(backend, 'value', backend)}': no environment is "
+                    "declared, so modules have none to run in.",
+                    "software_environments",
+                    code="missing-field",
+                )
+            )
 
     # Note: The old validate_structure method has been split into:
     # - validate_model_structure() for pure model validation (above)
