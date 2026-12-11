@@ -17,8 +17,8 @@ stages:
         name: "Dataset 1 - Generate test values"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "100"]
 
@@ -26,8 +26,8 @@ stages:
         name: "Dataset 2 - Generate test values with exclusions"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "200"]
         exclude: ["M2"]
@@ -36,8 +36,8 @@ stages:
         name: "Dataset 3 - Generate test values"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "300"]
     outputs:
@@ -50,8 +50,8 @@ stages:
         name: "Method 1 - Process all datasets"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+1000", "--input", "data.raw", "--kind", "method"]
 
@@ -59,8 +59,8 @@ stages:
         name: "Method 2 - Process datasets (excluded by D2)"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+2000", "--input", "data.raw", "--kind", "method"]
     inputs:
@@ -74,8 +74,8 @@ metric_collectors:
     name: "Gather and calculate metrics from all method results"
     software_environment: "host"
     repository:
-      url: bundles/dummycollector_9e3a99a.bundle
-      commit: 9e3a99a
+      url: bundles/dummycollector_9be81a9.bundle
+      commit: 9be81a9
     inputs:
       - methods.result
     outputs:

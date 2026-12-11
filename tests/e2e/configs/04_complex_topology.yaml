@@ -17,8 +17,8 @@ stages:
         name: "Primary Dataset 1"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "100"]
 
@@ -26,8 +26,8 @@ stages:
         name: "Primary Dataset 2"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "200"]
     outputs:
@@ -40,8 +40,8 @@ stages:
         name: "Secondary Dataset 3"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "300"]
 
@@ -49,8 +49,8 @@ stages:
         name: "Secondary Dataset 4"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "400"]
     outputs:
@@ -63,8 +63,8 @@ stages:
         name: "Primary Preprocessing - Normalize"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -87,8 +87,8 @@ stages:
         name: "Secondary Preprocessing - Normalize"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -111,8 +111,8 @@ stages:
         name: "Group 1 Method 1 - Works on primary preprocessed data"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -128,8 +128,8 @@ stages:
         name: "Group 1 Method 2 - Works on primary preprocessed data"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -152,8 +152,8 @@ stages:
         name: "Group 1S Method 1 - Works on secondary preprocessed data"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -169,8 +169,8 @@ stages:
         name: "Group 1S Method 2 - Works on secondary preprocessed data"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -193,8 +193,8 @@ stages:
         name: "Group 2 Method - Works only on primary datasets"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -217,8 +217,8 @@ stages:
         name: "Group 3 Method - Works on secondary datasets"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               [
@@ -240,8 +240,8 @@ metric_collectors:
     name: "Gather and calculate metrics from all method groups"
     software_environment: "host"
     repository:
-      url: bundles/dummycollector_9e3a99a.bundle
-      commit: 9e3a99a
+      url: bundles/dummycollector_9be81a9.bundle
+      commit: 9be81a9
     inputs:
       - methods_group1.result
       - methods_group1_secondary.result

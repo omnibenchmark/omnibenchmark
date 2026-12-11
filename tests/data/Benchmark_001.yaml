@@ -26,7 +26,7 @@ metric_collectors:
     software_environment: "zlib_new"
     repository:
       url: https://github.com/omnibenchmark-example/metric-collector.git
-      commit: ef4a601
+      commit: 31e592d
     inputs:
       - id: metrics.mapping
         path: "metrics.mapping"
@@ -43,13 +43,13 @@ stages:
         software_environment: "zlib_old"
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
       - id: D2
         name: "Dataset 2"
         software_environment: "zlib_new"
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
     outputs:
       - id: data.counts
         path: "{module.id}.txt.gz"
@@ -67,7 +67,7 @@ stages:
           - values: ["-a 1", "-b 0.1"]
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 3b17081
+          commit: 32bf7d7
       - id: P2
         software_environment: "zlib_new"
         parameters:
@@ -75,7 +75,7 @@ stages:
           - values: ["-a 1", "-b 0.1"]
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 3b17081
+          commit: 32bf7d7
     inputs:
       - data.counts
       - data.meta
@@ -90,7 +90,7 @@ stages:
         exclude: [D2]
         repository:
           url: https://github.com/omnibenchmark-example/method.git
-          commit: 8f2f835
+          commit: 6bad765
       - id: M2
         software_environment: "zlib_new"
         parameters:
@@ -100,7 +100,7 @@ stages:
           - D1
         repository:
           url: https://github.com/omnibenchmark-example/method.git
-          commit: 8f2f835
+          commit: 6bad765
     inputs:
       - entries:
           - data.counts
@@ -120,17 +120,17 @@ stages:
         software_environment: "zlib_old"
         repository:
           url: https://github.com/omnibenchmark-example/metric.git
-          commit: 579c643
+          commit: e57d14e
       - id: m2
         software_environment: "zlib_old"
         repository:
           url: https://github.com/omnibenchmark-example/metric.git
-          commit: 579c643
+          commit: e57d14e
       - id: m3
         software_environment: "zlib_new"
         repository:
           url: https://github.com/omnibenchmark-example/metric.git
-          commit: 579c643
+          commit: e57d14e
     inputs:
       - methods.mapping
       - data.meta

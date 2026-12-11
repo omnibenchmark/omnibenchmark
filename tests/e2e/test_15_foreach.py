@@ -66,7 +66,8 @@ def _setup(tmp_path, keep_files, config_name=CONFIG_FILENAME):
     repo = tmp_path / "foreach_module"
     repo.mkdir()
     commit = _commit(
-        repo, {"run.py": _MODULE, "config.cfg": "[DEFAULT]\nSCRIPT=run.py\n"}
+        repo,
+        {"run.py": _MODULE, "omnibenchmark.yaml": "entrypoints:\n  default: run.py\n"},
     )
     (repo / "run.py").chmod(0o755)
     config = Path(__file__).parent / "configs" / config_name

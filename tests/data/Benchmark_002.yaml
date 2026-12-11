@@ -29,7 +29,7 @@ stages:
         software_environment: "R"
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
     outputs:
       - id: data.counts
         path: "{module.id}.txt.gz"
@@ -48,7 +48,7 @@ stages:
         software_environment: "R"
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 3b17081
+          commit: 32bf7d7
     inputs:
       - data.counts
       - data.meta
@@ -62,12 +62,12 @@ stages:
         software_environment: "scanpy"
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 706edb9
+          commit: 2c89ec7
       - id: seurat
         software_environment: "scanpy"
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 706edb9
+          commit: 2c89ec7
     inputs:
       - data.normalized
       - data.counts
@@ -83,13 +83,13 @@ stages:
         software_environment: "R"
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 706edb9
+          commit: 2c89ec7
       - id: scran
         exclude: [select_counts]
         software_environment: "R"
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 706edb9
+          commit: 2c89ec7
     inputs:
       - data.normalized
       - data.meta
@@ -104,7 +104,7 @@ stages:
         software_environment: "scanpy"
         repository:
           url: https://github.com/omnibenchmark-example/method.git
-          commit: 8f2f835
+          commit: 6bad765
         parameters:
           - values: ["-scale false"]
     inputs:
@@ -122,7 +122,7 @@ stages:
         software_environment: "scanpy"
         repository:
           url: git@github.com:omnibenchmark-example/metric.git
-          commit: 579c643
+          commit: e57d14e
     inputs:
       - data.meta
       - data.ncluster

@@ -21,12 +21,12 @@ stages:
         software_environment: python
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
       - id: dB
         software_environment: python
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
     outputs:
       - id: raw
         path: "{module.id}.txt.gz"
@@ -40,7 +40,7 @@ stages:
           - dB
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 3b17081
+          commit: 32bf7d7
     outputs:
       - id: feat.out
         path: "{dataset}.feat.tsv"
@@ -54,7 +54,7 @@ stages:
           - dA
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 3b17081
+          commit: 32bf7d7
     outputs:
       - id: pca.out
         path: "{dataset}.pca.tsv"

@@ -634,8 +634,8 @@ def test_s3_benchmark_modification_and_version_2(s3_workflow):
             "name": "Method 3",
             "software_environment": "host",
             "repository": {
-                "url": "bundles/dummymodule_4ff8427.bundle",
-                "commit": "4ff8427",
+                "url": "bundles/dummymodule_cb56dfe.bundle",
+                "commit": "cb56dfe",
             },
             "parameters": [
                 {"evaluate": "input+3000", "input": "data.raw", "kind": "method"}

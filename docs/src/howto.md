@@ -511,7 +511,7 @@ stages:
             b: 0.1
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 706edb9
+          commit: 2c89ec7
 [snip]
 
 ```

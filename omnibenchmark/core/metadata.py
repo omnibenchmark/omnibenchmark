@@ -766,25 +766,13 @@ def validate_file_structure(
         )
         result.add_issue(warning_issue)
 
-    # Check for omnibenchmark.yaml or legacy config.cfg
+    # Missing omnibenchmark.yaml is an error - modules must have this file
     if not files_present.get("omnibenchmark.yaml", False):
-        # Check for legacy config.cfg
-        if files_present.get("config.cfg", False):
-            warning_issue = ValidationIssue(
-                issue_type="omnibenchmark_legacy_config",
-                severity=ValidationSeverity.WARNING,
-                path="config.cfg",
-                module_id=ctx.module_id,
-                message="Using legacy config.cfg file. Please migrate to omnibenchmark.yaml",
-            )
-            result.add_issue(warning_issue)
-        else:
-            # Missing omnibenchmark.yaml is an error - modules must have this file
-            ctx.add_issue(
-                issue_type="omnibenchmark_yaml_missing",
-                path="omnibenchmark.yaml",
-                message="omnibenchmark.yaml file not found",
-            )
+        ctx.add_issue(
+            issue_type="omnibenchmark_yaml_missing",
+            path="omnibenchmark.yaml",
+            message="omnibenchmark.yaml file not found",
+        )
 
     return result
 

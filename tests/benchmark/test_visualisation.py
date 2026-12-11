@@ -37,18 +37,18 @@ software_environments:
 stages:
   - id: data
     modules:
-      - {id: D, software_environment: e, repository: {url: https://github.com/o/data.git, commit: 63b7b36}}
+      - {id: D, software_environment: e, repository: {url: https://github.com/o/data.git, commit: 78b21ea}}
     outputs:
       - {id: data.out, path: "{module.id}.txt"}
   - id: proc
     modules:
-      - {id: P, software_environment: e, repository: {url: https://github.com/o/p.git, commit: 63b7b36}}
+      - {id: P, software_environment: e, repository: {url: https://github.com/o/p.git, commit: 78b21ea}}
     inputs: [data.out]
     outputs:
       - {id: proc.out, path: "p.txt"}
   - id: combine
     modules:
-      - {id: C, software_environment: e, repository: {url: https://github.com/o/c.git, commit: 63b7b36}}
+      - {id: C, software_environment: e, repository: {url: https://github.com/o/c.git, commit: 78b21ea}}
     inputs: [data.out, proc.out]
     outputs:
       - {id: combine.out, path: "c.txt"}

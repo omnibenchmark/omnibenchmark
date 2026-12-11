@@ -21,8 +21,8 @@ stages:
         provides:
           dataset_size: "sm"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "1+1"
 
@@ -32,8 +32,8 @@ stages:
         provides:
           dataset_size: "lg"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "9+9"
     outputs:
@@ -50,8 +50,8 @@ stages:
         requires:
           dataset_size: "lg"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "input+10"
             input: "data.raw"

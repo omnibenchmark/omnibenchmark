@@ -32,8 +32,8 @@ stages:
       - id: D1
         software_environment: py
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "1+1"
     outputs:

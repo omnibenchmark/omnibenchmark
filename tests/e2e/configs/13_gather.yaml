@@ -27,15 +27,15 @@ stages:
       - id: D1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1"]
       - id: D2
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "2+2"]
     outputs:
@@ -50,8 +50,8 @@ stages:
       - id: MA
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+1", "--input", "data.out", "--kind", "a"]
     outputs:
@@ -65,8 +65,8 @@ stages:
       - id: MB
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+2", "--input", "data.out", "--kind", "b"]
     outputs:
@@ -82,8 +82,8 @@ stages:
       - id: MC
         software_environment: "host"
         repository:
-          url: bundles/dummycollector_9e3a99a.bundle
-          commit: 9e3a99a
+          url: bundles/dummycollector_9be81a9.bundle
+          commit: 9be81a9
     outputs:
       - id: metrics.summary
         # A plain filename: the group value already reaches the path through
@@ -101,8 +101,8 @@ stages:
       - id: R1
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           # No `--input`: dummymodule's evaluator expects a `result` field, and
           # the collector writes an aggregate instead. The Snakemake dependency

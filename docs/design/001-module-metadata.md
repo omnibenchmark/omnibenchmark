@@ -30,7 +30,7 @@ Previous [spec for module metadata](https://github.com/omnibenchmark/internal_do
 > SCRIPT=run_fcps.R
 > ```
 >
-> **Deprecation Timeline**: The legacy `config.cfg` format is still supported in version 0.4.0 with deprecation warnings, but is scheduled for removal in version 0.6.0. All modules should migrate to `omnibenchmark.yaml` as described in this design document.
+> **Deprecation Timeline**: The legacy `config.cfg` format warned from version 0.4.0 and has been removed. All modules must migrate to `omnibenchmark.yaml` as described in this design document.
 
 ### Non-Goals
 

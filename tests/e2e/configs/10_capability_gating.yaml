@@ -19,8 +19,8 @@ stages:
         name: "Dataset 1"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1"]
     outputs:
@@ -33,8 +33,8 @@ stages:
         name: "CPU method - no host requirements"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input+10", "--input", "data.raw", "--kind", "method"]
 
@@ -43,8 +43,8 @@ stages:
         software_environment: "host"
         requires_capabilities: [gpu]
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "input*5", "--input", "data.raw", "--kind", "method"]
     inputs:

@@ -19,8 +19,8 @@ stages:
         name: "Dataset 1"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values: ["--evaluate", "1+1"]
     outputs:
@@ -36,8 +36,8 @@ stages:
         name: "PCA embedding"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               ["--evaluate", "input+1", "--input", "data.raw", "--kind", "embedding"]
@@ -53,8 +53,8 @@ stages:
         name: "Count-factor embedding — same contract, different inputs"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               ["--evaluate", "input+2", "--input", "data.raw", "--kind", "embedding"]
@@ -72,8 +72,8 @@ stages:
         name: "Embedding metrics"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - values:
               ["--evaluate", "input+10", "--input", "embedding", "--kind", "metric"]

@@ -21,8 +21,8 @@ stages:
         name: "Archive Test Dataset 1"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "100"
 
@@ -30,8 +30,8 @@ stages:
         name: "Archive Test Dataset 2"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "150"
 
@@ -39,8 +39,8 @@ stages:
         name: "Archive Test Dataset 3"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "200"
     outputs:
@@ -53,8 +53,8 @@ stages:
         name: "Archive Test Method 1 - Basic Processing"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "input+1000"
             input: "data.raw"
@@ -64,8 +64,8 @@ stages:
         name: "Archive Test Method 2 - Advanced Processing"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "input+2000"
             input: "data.raw"
@@ -75,8 +75,8 @@ stages:
         name: "Archive Test Method 3 - Alternative Processing"
         software_environment: "host"
         repository:
-          url: bundles/dummymodule_4ff8427.bundle
-          commit: 4ff8427
+          url: bundles/dummymodule_cb56dfe.bundle
+          commit: cb56dfe
         parameters:
           - evaluate: "input+3000"
             input: "data.raw"

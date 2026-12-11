@@ -30,7 +30,7 @@ software_environments:
     apptainer: http://registry.ch/x.sif
 """
 
-_REPO = "{url: https://github.com/omnibenchmark-example/data.git, commit: 63b7b36}"
+_REPO = "{url: https://github.com/omnibenchmark-example/data.git, commit: 78b21ea}"
 
 
 def _module(mid, params=None):

@@ -27,13 +27,13 @@ stages:
         software_environment: "zlib_old"
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
       - id: D2
         name: "Dataset 2"
         software_environment: "zlib_new"
         repository:
           url: https://github.com/omnibenchmark-example/data.git
-          commit: 63b7b36
+          commit: 78b21ea
     outputs:
       - id: data.counts
         path: "{module.id}.txt.gz"
@@ -51,7 +51,7 @@ stages:
           - values: ["-a 2", "-b 0.5"]
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 3b17081
+          commit: 32bf7d7
       - id: P2
         software_environment: "zlib_new"
         parameters:
@@ -59,7 +59,7 @@ stages:
           - values: ["-a 2", "-b 0.5"]
         repository:
           url: https://github.com/omnibenchmark-example/process.git
-          commit: 3b17081
+          commit: 32bf7d7
     inputs:
       - data.counts
       - data.meta

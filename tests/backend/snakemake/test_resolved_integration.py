@@ -67,8 +67,8 @@ class TestResolvedNodeFromBenchmark:
         resolved_module = ResolvedModule(
             repository_url=module.repository.url,
             commit=module.repository.commit,
-            module_dir=Path("/home/user/.omnibenchmark/git/4ff8427"),
-            entrypoint=Path("/home/user/.omnibenchmark/git/4ff8427/run.py"),
+            module_dir=Path("/home/user/.omnibenchmark/git/cb56dfe"),
+            entrypoint=Path("/home/user/.omnibenchmark/git/cb56dfe/run.py"),
             software_environment_id=module.software_environment,
         )
 
@@ -114,8 +114,8 @@ class TestResolvedNodeFromBenchmark:
         resolved_module = ResolvedModule(
             repository_url=module.repository.url,
             commit=module.repository.commit,
-            module_dir=Path("/home/user/.omnibenchmark/git/4ff8427"),
-            entrypoint=Path("/home/user/.omnibenchmark/git/4ff8427/run.py"),
+            module_dir=Path("/home/user/.omnibenchmark/git/cb56dfe"),
+            entrypoint=Path("/home/user/.omnibenchmark/git/cb56dfe/run.py"),
             software_environment_id=module.software_environment,
         )
 
@@ -159,8 +159,8 @@ class TestResolvedNodeFromBenchmark:
         resolved_module = ResolvedModule(
             repository_url=module.repository.url,
             commit=module.repository.commit,
-            module_dir=Path("/home/user/.omnibenchmark/git/4ff8427"),
-            entrypoint=Path("/home/user/.omnibenchmark/git/4ff8427/run.py"),
+            module_dir=Path("/home/user/.omnibenchmark/git/cb56dfe"),
+            entrypoint=Path("/home/user/.omnibenchmark/git/cb56dfe/run.py"),
             software_environment_id=module.software_environment,
         )
 
@@ -209,8 +209,8 @@ class TestResolvedMetricCollectorFromBenchmark:
         resolved_module = ResolvedModule(
             repository_url=mc.repository.url,
             commit=mc.repository.commit,
-            module_dir=Path("/home/user/.omnibenchmark/git/9e3a99a"),
-            entrypoint=Path("/home/user/.omnibenchmark/git/9e3a99a/collect.py"),
+            module_dir=Path("/home/user/.omnibenchmark/git/9be81a9"),
+            entrypoint=Path("/home/user/.omnibenchmark/git/9be81a9/collect.py"),
             software_environment_id=mc.software_environment,
         )
 
@@ -245,8 +245,8 @@ class TestResolvedNodeSerialization:
         resolved_module = ResolvedModule(
             repository_url=module.repository.url,
             commit=module.repository.commit,
-            module_dir=Path("/home/user/.omnibenchmark/git/4ff8427"),
-            entrypoint=Path("/home/user/.omnibenchmark/git/4ff8427/run.py"),
+            module_dir=Path("/home/user/.omnibenchmark/git/cb56dfe"),
+            entrypoint=Path("/home/user/.omnibenchmark/git/cb56dfe/run.py"),
             software_environment_id=module.software_environment,
         )
 
