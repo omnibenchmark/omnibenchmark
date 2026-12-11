@@ -4,6 +4,8 @@ import sys
 
 import click
 
+from omnibenchmark.config import config as global_config
+
 
 @click.command(name="config")
 @click.argument("key", required=False)
@@ -19,7 +21,7 @@ def config(key, value, list_, unset, local):
     KEY is `section.name`. With VALUE, the setting is written to the config file;
     without, its current value is printed. `--unset` removes it.
     """
-    global cfg
+    cfg = global_config
     if local:
         from pathlib import Path
 

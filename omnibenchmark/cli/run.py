@@ -1631,7 +1631,7 @@ def _generate_explicit_snakefile(
 
     from omnibenchmark import slices
 
-    slices.write_nodes(resolved_nodes, benchmark.model, out_dir)
+    slices.write_nodes(resolved_nodes, benchmark.model, out_dir, generator.unkeyed)
 
     if quiet:
         elapsed = time.time() - start_time

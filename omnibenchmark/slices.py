@@ -1,4 +1,6 @@
-"""Slices: ancestor-closed parts of a run, packed as tar.gz or squashfs. SPIKE.
+"""Slices: ancestor-closed parts of a run, packed as tar.gz or squashfs.
+
+Design 017. Experimental.
 
 A node key hashes everything upstream of a node (module commit, entrypoint,
 environment, parameters, paths, parent keys). A slice is a set of nodes closed
@@ -94,7 +96,9 @@ def node_keys(nodes, out_dir: Path) -> Dict[str, str]:
     return keys
 
 
-def write_nodes(nodes, model, out_dir: Path) -> None:
+def write_nodes(nodes, model, out_dir: Path, unkeyed=()) -> None:
+    """Record every node with its key. `unkeyed`: ids of the nodes whose rule
+    leaves no key in the directory, which no snapshot can hold."""
     keys = node_keys(nodes, out_dir)
     meta = {
         "benchmark": model.id,
@@ -109,6 +113,7 @@ def write_nodes(nodes, model, out_dir: Path) -> None:
                 "key": keys[n.id],
                 "outputs": sorted(n.outputs.values()),
                 "parents": _parent_ids(n),
+                "keyed": n.id not in unkeyed,
             }
             for n in nodes
         ],
@@ -198,15 +203,27 @@ def _check_produced(out_dir: Path, nodes: List[dict]) -> None:
     """Every node's directory must hold the outputs the plan declares and the
     key the plan computes now. The key is left there by the rule that ran, so
     a directory produced under another commit, environment, parameter or
-    parent is caught, as is one that never ran."""
-    stale, incomplete = [], []
+    parent is caught, as is one that never ran. A node that failed has
+    outputs too (empty ones, design 014), so its failure.json is looked for."""
+    stale, incomplete, failed, unkeyed = [], [], [], []
     for n in nodes:
         key_file = out_dir / n["dir"] / KEY_FILE
-        if not key_file.is_file() or key_file.read_text().strip() != n["key"]:
+        if not n.get("keyed", True):
+            unkeyed.append(n["dir"])
+        elif (out_dir / n["dir"] / "failure.json").exists():
+            failed.append(n["dir"])
+        elif not key_file.is_file() or key_file.read_text().strip() != n["key"]:
             stale.append(n["dir"])
         elif not all((out_dir / o).exists() for o in n.get("outputs", [])):
             incomplete.append(n["dir"])
+    if unkeyed:
+        raise ValueError(
+            f"{len(unkeyed)} node(s) cannot be in a snapshot, e.g. "
+            f"{sorted(unkeyed)[0]}: the plan is below api_version 0.8.0, or "
+            "they are below a `foreach` output. Cut above them with --until."
+        )
     for dirs, why in (
+        (failed, "failed (failure.json)"),
         (stale, "not produced by the plan as it resolves now"),
         (incomplete, "missing declared outputs"),
     ):
