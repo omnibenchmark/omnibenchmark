@@ -1,12 +1,12 @@
-# 004: Omnibenchmark YAML Specification (v12)
+# 004: Omnibenchmark YAML Specification (v15)
 
 [![Status: Accepted](https://img.shields.io/badge/Status-Accepted-blue.svg)](https://github.com/omnibenchmark/docs/design)
-[![Version: 14](https://img.shields.io/badge/Version-14-blue.svg)](https://github.com/omnibenchmark/docs/design)
+[![Version: 15](https://img.shields.io/badge/Version-15-blue.svg)](https://github.com/omnibenchmark/docs/design)
 
 **Authors**: ben
 **Date**: 2025-01-20
 **Status**: Accepted
-**Version**: 14
+**Version**: 15
 **Supersedes**: N/A
 **Reviewed-by**: daninci
 **Related Issues**: #283
@@ -29,6 +29,7 @@
 | 12      | 2026-11-05 | §3.15: `foreach` outputs; `over` closes one (api 0.8.0) | ben |
 | 13      | 2026-11-25 | §3.12: `gather[].group_by` takes a list of stage ids (api 0.9.0) | ben |
 | 14      | 2026-12-08 | §3.5: `{a..b}` ranges in parameter values (api 0.9.0) | ben |
+| 15      | 2026-12-11 | §3.2: optional `software_environment` reference (#127); api 0.9.0 `{type, uri}` environments, `software_environments_metadata`, and an included environments file | ben |
 
 ## 1. Problem Statement
 
@@ -67,7 +68,7 @@ version: <string>                      # Required: semantic version
 description: <string>                  # Optional: human-readable description
 api_version: <string>                  # Optional: spec version (default: "0.4")
 software_backend: <string>             # Optional: default backend (e.g., "conda")
-software_environments: <object>        # Optional: named environments
+software_environments: <object>        # Optional: named environments (§3.2)
 stages: <array>                        # Required: pipeline stages (≥1)
 provenance:                            # Optional: lineage metadata
   canonical_url: <string>             #   URL of the authoritative publication
@@ -131,13 +132,88 @@ software_environments:
     conda: "environment.yml"  # Path to conda environment file
 ```
 
+#### Structured Form (api ≥ 0.9.0)
+
+From api 0.9.0 an environment is a list of backends, one `{type, uri}` per
+backend it can run under; `software_backend` picks one at run time.
+Descriptive fields move to `software_environments_metadata`, keyed by
+environment id:
+
+```yaml
+software_backend: conda
+software_environments:
+  py:
+    - {type: conda, uri: envs/py.yaml}
+    - {type: apptainer, uri: oras://registry.example/py.sif}
+software_environments_metadata:          # Optional
+  py: {name: Python, description: "3.12 + numpy"}
+```
+
+- `type` is one of `conda`, `apptainer`, `docker`, `envmodules`. Each may
+  appear once per environment.
+- `uri` is a conda file, an apptainer image (local path or URL), a docker image
+  or an environment module name. A local conda file or apptainer image lies
+  in the plan's directory or below it; a path that leaves it is an error.
+- There is no `easyconfig` type: the easybuild backend no longer exists.
+- No other keys are accepted. The list form is rejected below 0.9.0. The
+  pre-0.9 mapping form (`conda:`, `apptainer:`, `description:` …) still loads
+  at 0.9.0 with a deprecation warning; the two forms do not mix in one plan.
+- `software_environments_metadata` takes `name` and `description` per declared
+  environment. It has no runtime effect and is not part of `summary_hash`, so
+  editing a description does not invalidate artifacts.
+
+#### Environments File (api ≥ 0.9.0)
+
+`software_environments` may instead be a path to a YAML file, so environments
+can be shared across plans or swapped per site:
+
+```yaml
+# plan.yaml
+software_backend: apptainer
+software_environments: shared/environments.yaml
+
+# shared/environments.yaml
+software_environments:
+  py:
+    - {type: conda, uri: envs/py.yaml}       # shared/envs/py.yaml
+software_environments_metadata:              # Optional
+  py: {name: Python, description: "3.12 + numpy"}
+```
+
+- The file holds `software_environments:` and, optionally,
+  `software_environments_metadata:`, nothing else. Metadata sits beside the
+  definitions: a plan that includes a file may not declare its own.
+- The file uses the list form only, and does not name another file.
+- The path is relative to the plan file and stays in the plan's directory or
+  below it; a plan loaded from a YAML string cannot include one.
+- Local `uri`s inside the file (conda files, apptainer images that are not
+  URLs, not absolute) are relative to the included file.
+- The include is resolved before validation. `summary_hash` covers the
+  environment ids and their uris, with local uris written relative to the
+  plan. It covers neither the path of the included file nor the contents of
+  the files the uris name: editing a conda file in place does not change the
+  hash, as for an inline plan.
+- The plan copy that `ob run` keeps in the output directory, and the plan in
+  an `ob archive`, have the definitions inline, so each loads without the file.
+- Errors in the file report its name and line.
+
 #### Environment Resolution
 
-When a module references `software_environment: "env_name"`:
+Environments are declared once, in the header. A module or metric collector
+references one by id with `software_environment:`, or omits the reference:
 
-1. Lookup `env_name` in `software_environments`
-2. Validation error if not found
-3. Backend receives resolved environment for directive generation
+| Reference | Declared environments | `software_backend` | Result |
+|-----------|-----------------------|--------------------|--------|
+| `env_name` | any | any | `env_name` if declared, else validation error |
+| omitted | exactly one | any | the sole environment |
+| omitted | none, or more than one | `host` | no environment |
+| omitted | none, or more than one | other | validation error |
+
+The `software_environments` block may be left out entirely under the `host`
+backend. An explicit reference is always checked, also under `host`, so a typo
+fails even where environments are ignored.
+
+The backend receives the resolved environment for directive generation.
 
 ### 3.3 Stages
 
@@ -175,7 +251,7 @@ Modules are concrete implementations within stages.
 ```yaml
 modules:
   - id: <string>                       # Required: unique module ID
-    software_environment: <string>     # Required: environment reference
+    software_environment: <string>     # Optional: environment reference (§3.2)
     repository: <object>               # Required: source location
     name: <string>                     # Optional: human-readable name
     parameters: <array>                # Optional: module parameters
@@ -189,8 +265,10 @@ modules:
 #### Required Fields
 
 - `id`: Unique identifier within stage (used as wildcard value; charset §3.13)
-- `software_environment`: Reference to defined environment
 - `repository`: Source code specification
+
+`software_environment` may be omitted when exactly one environment is declared
+or the backend is `host` (§3.2).
 
 #### Repository Specification
 

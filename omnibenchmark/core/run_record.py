@@ -16,6 +16,7 @@ from typing import Iterable, List, Optional, Tuple
 
 import yaml
 
+from omnibenchmark.model.benchmark import inline_software_environments
 from omnibenchmark.logging import logger
 
 METADATA_DIR = ".metadata"
@@ -77,7 +78,13 @@ def write_run_record(
 
     plan_copy = md / f"benchmark-{bench['summary_hash'][:8]}.yaml"
     if not plan_copy.exists():
-        shutil.copy(plan_path, plan_copy)
+        # With an included environments file inline: the copy has to load on
+        # its own and say which environments ran.
+        inlined = inline_software_environments(Path(plan_path))
+        if inlined is None:
+            shutil.copy(plan_path, plan_copy)
+        else:
+            plan_copy.write_text(inlined)
     if selection and "filter" in selection and filter_blob is not None:
         sha = selection["filter"]["sha256"]
         (md / f"filter-{sha[:8]}.json").write_text(

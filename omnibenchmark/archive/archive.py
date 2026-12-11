@@ -6,6 +6,7 @@ without remote storage, separated from the remote storage module to avoid
 circular dependencies and architectural confusion.
 """
 
+import io
 import tarfile
 import zipfile
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import List, Optional, Union
 
 from omnibenchmark.core import BenchmarkExecution
 from omnibenchmark.constants import COMPRESSION_GZIP, DEFAULT_COMPRESSION
+from omnibenchmark.model.benchmark import inline_software_environments
 from omnibenchmark.storage import RemoteStorage
 
 from .components import (
@@ -66,9 +68,15 @@ def archive_benchmark(
     files_to_archive: List[tuple[Path, str]] = []
 
     # Config (benchmark.yaml) - always include if requested
+    # A plan that includes an environments file is archived with the
+    # definitions inline, so the extracted plan loads on its own.
+    inlined: dict[str, bytes] = {}
     if config:
         for f in prepare_archive_config(benchmark):
             files_to_archive.append((f, str(f)))
+            text = inline_software_environments(f) if f.is_file() else None
+            if text is not None:
+                inlined[str(f)] = text.encode()
 
     # Code (repository files) - returns tuples with proper arcnames
     if code:
@@ -117,7 +125,12 @@ def archive_benchmark(
                 for source_path, arcname in files_to_archive:
                     if Path(source_path).is_file():
                         full_arcname = f"{archive_base_name}/{arcname}"
-                        archive.add(source_path, arcname=full_arcname)
+                        if arcname in inlined:
+                            info = archive.gettarinfo(source_path, full_arcname)
+                            info.size = len(inlined[arcname])
+                            archive.addfile(info, io.BytesIO(inlined[arcname]))
+                        else:
+                            archive.add(source_path, arcname=full_arcname)
         else:
             # Use zipfile for ZIP-based archives
             # Wrap contents in a top-level directory to avoid zip bomb
@@ -129,7 +142,10 @@ def archive_benchmark(
                 for source_path, arcname in files_to_archive:
                     if Path(source_path).is_file():
                         full_arcname = f"{archive_base_name}/{arcname}"
-                        archive.write(source_path, full_arcname)
+                        if arcname in inlined:
+                            archive.writestr(full_arcname, inlined[arcname])
+                        else:
+                            archive.write(source_path, full_arcname)
 
         return [archive_path]
 

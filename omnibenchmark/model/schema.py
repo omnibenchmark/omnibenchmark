@@ -33,7 +33,9 @@ DRAFT = "http://json-schema.org/draft-07/schema#"
 #: model's. A new ``mode="before"`` validator must be listed here.
 AUTHORED = frozenset(
     {
-        "Benchmark.software_environments",  # also a mapping keyed by id
+        # also a mapping keyed by id, of fields or of `{type, uri}` lists,
+        # or the path of a file that holds it
+        "Benchmark.software_environments",
         "Benchmark.storage",  # also the endpoint URL alone
         "Benchmark.version",  # a string: see STRING_ONLY
         "Benchmark.benchmark_yaml_spec",  # deprecated; a string: see STRING_ONLY
@@ -103,6 +105,7 @@ GATES = (
     Gate("stages/*/over", since=APIVersion.V0_8_0, null_only=True),
     Gate("stages/*/inputs", since=APIVersion.V0_8_0, beside="gather"),
     Gate("metric_collectors", removed=APIVersion.V0_8_0),
+    Gate("software_environments_metadata", since=APIVersion.V0_9_0),
 )
 
 _NULL: Dict[str, Any] = {"type": "null"}
@@ -261,11 +264,28 @@ def plan_json_schema(api_version: Optional[APIVersion] = None) -> Dict[str, Any]
     by_id["required"] = [key for key in by_id.get("required", []) if key != "id"]
     by_id["properties"]["id"]["doNotSuggest"] = True
     defs["SoftwareEnvironmentById"] = by_id
+    # From api 0.9.0 an environment is a list of `{type, uri}`, and the block
+    # may be the path of a file that holds it.
+    defs["SoftwareEnvironmentBackend"] = {
+        "type": "object",
+        "properties": {
+            "type": {"enum": ["apptainer", "conda", "docker", "envmodules"]},
+            "uri": {"type": "string", "minLength": 1},
+        },
+        "required": ["type", "uri"],
+        "additionalProperties": False,
+    }
     top["software_environments"] = _reshape(
         top["software_environments"],
         {
-            "type": ["object", "array"],
-            "additionalProperties": {"anyOf": [_ref("SoftwareEnvironmentById"), _NULL]},
+            "type": ["object", "array", "string"],
+            "additionalProperties": {
+                "anyOf": [
+                    _ref("SoftwareEnvironmentById"),
+                    {"type": "array", "items": _ref("SoftwareEnvironmentBackend")},
+                    _NULL,
+                ]
+            },
             "items": _ref("SoftwareEnvironment"),
         },
     )
