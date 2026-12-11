@@ -602,7 +602,7 @@ stages:
 
 A plain [gather](tutorial.md#gather-results) merges everything below its
 `group_by` stage. To merge one stage in the middle and keep the ones below it,
-give `group_by` a list. Needs api 0.8.0.
+give `group_by` a list. Needs api 0.9.0.
 
 Take a benchmark that runs every method on the data as it is and on a denoised
 copy, and asks how much denoising changes each method's clusters:

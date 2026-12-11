@@ -90,10 +90,11 @@ class APIVersion(str, Enum):
     V0_6_0 = "0.6.0"
     V0_7_0 = "0.7.0"
     V0_8_0 = "0.8.0"
+    V0_9_0 = "0.9.0"
 
     @classmethod
     def latest(cls) -> "APIVersion":
-        return cls.V0_8_0
+        return max(cls)
 
     @classmethod
     def supported_versions(cls) -> set[str]:
@@ -446,7 +447,7 @@ class GatherSpec(BaseModel):
     """A single fan-in: collect nodes producing a shared output id, grouped by
     a stage they descend from (design 010).
 
-    `group_by` is a **stage id** or, from api 0.8.0, a list of them (not a
+    `group_by` is a **stage id** or, from api 0.9.0, a list of them (not a
     label): members are partitioned by which node of the shallowest listed
     stage they descend from, and further by their module and parameters at the
     other listed stages (010 §3.2.2). Omitting it collects every producer into
@@ -467,7 +468,7 @@ class GatherSpec(BaseModel):
     group_by: Optional[str] = Field(
         None,
         description=(
-            "Stage id, or list of stage ids (api >= 0.8.0), to group members "
+            "Stage id, or list of stage ids (api >= 0.9.0), to group members "
             "by: one gather node per node of the shallowest listed stage, split "
             "further by module and parameters at the other listed stages. "
             "Omit it for a global gather: every producer collected into one "
@@ -2117,10 +2118,10 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         it gives the group node, the parent and the label (010 §3.2.2).
         """
         listed = [s for s in (spec.group_by, *spec.split_by) if s is not None]
-        if self.api_version < APIVersion.V0_8_0:
+        if self.api_version < APIVersion.V0_9_0:
             raise ValueError(
                 f"Stage '{stage.id}' gathers with `group_by: {listed}`; a list "
-                f"requires api_version >= 0.8.0 (this benchmark declares "
+                f"requires api_version >= 0.9.0 (this benchmark declares "
                 f"{self.api_version.value})."
             )
         unknown = sorted(set(listed) - set(stage_ids))

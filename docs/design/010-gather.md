@@ -24,7 +24,7 @@
 | 4       | 2026-08-28 | Drop `prefix:`; a gather's output tree roots at the stage id (§3.3, §4.5) | btraven00 |
 | 5       | 2026-09-15 | §3.3: the group value is the ancestor module id; label names and stage ids are disjoint namespaces | btraven00 |
 | 6       | 2026-11-08 | §3.2.1: from api 0.8.0 `group_by` partitions by the ancestor **node**, and the gather is a child of it (no cut). §3.5.1: fan-in modules receive `--from-files` (lineage.json v2, the manifest), not member argv | btraven00 |
-| 7       | 2026-11-25 | §3.2.2: `group_by` takes a list of stages; the shallowest is the group node, the others split it by module and parameters (api 0.8.0). §6 Deferred: bypass stage, `nest` | btraven00 |
+| 7       | 2026-11-25 | §3.2.2: `group_by` takes a list of stages; the shallowest is the group node, the others split it by module and parameters (api 0.9.0). §6 Deferred: bypass stage, `nest` | btraven00 |
 
 ## 1. Problem Statement
 
@@ -245,7 +245,7 @@ Why the change:
 A global gather (no `group_by`) is unchanged, and so is the < 0.8.0 behavior
 (§3.2–§3.3).
 
-#### 3.2.2 api ≥ 0.8.0: `group_by` over several stages
+#### 3.2.2 api ≥ 0.9.0: `group_by` over several stages
 
 `group_by: S` merges only what lies below S. It cannot merge a stage in the
 middle of the chain and keep the ones below it. The case, from

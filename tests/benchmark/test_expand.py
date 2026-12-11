@@ -2027,7 +2027,7 @@ def test_group_by_list_anchors_at_the_shallowest_stage(listed):
     from omnibenchmark.model.benchmark import Benchmark
 
     gather = f"{{from: [clustering], group_by: {listed}}}"
-    bench = Benchmark.from_yaml(_SPLIT_YAML.format(api="0.8.0", gather=gather))
+    bench = Benchmark.from_yaml(_SPLIT_YAML.format(api="0.9.0", gather=gather))
     spec = bench.stages[2].gather[0]
     assert (spec.group_by, spec.split_by) == ("data", ["method"])
 
@@ -2038,7 +2038,7 @@ def test_group_by_list_of_one_is_a_plain_group_by():
 
     def plan(group_by):
         gather = f"{{from: [clustering], group_by: {group_by}}}"
-        return Benchmark.from_yaml(_SPLIT_YAML.format(api="0.8.0", gather=gather))
+        return Benchmark.from_yaml(_SPLIT_YAML.format(api="0.9.0", gather=gather))
 
     assert plan("[data]").summary_hash() == plan("data").summary_hash()
 
@@ -2047,12 +2047,12 @@ def test_group_by_list_of_one_is_a_plain_group_by():
 @pytest.mark.parametrize(
     "api, gather, message",
     [
-        ("0.8.0", "{from: [clustering], group_by: [data, nope]}", "known stage"),
-        ("0.8.0", "{from: [clustering], group_by: []}", "at least one"),
-        ("0.8.0", "{from: [clustering], group_by: [data, data]}", "repeats"),
-        ("0.8.0", "{from: [clustering], group_by: [method, norm]}", "upstream"),
-        ("0.8.0", "{from: [clustering], group_by: data, split_by: method}", "split_by"),
-        ("0.7.0", "{from: [clustering], group_by: [data, method]}", "0.8.0"),
+        ("0.9.0", "{from: [clustering], group_by: [data, nope]}", "known stage"),
+        ("0.9.0", "{from: [clustering], group_by: []}", "at least one"),
+        ("0.9.0", "{from: [clustering], group_by: [data, data]}", "repeats"),
+        ("0.9.0", "{from: [clustering], group_by: [method, norm]}", "upstream"),
+        ("0.9.0", "{from: [clustering], group_by: data, split_by: method}", "split_by"),
+        ("0.8.0", "{from: [clustering], group_by: [data, method]}", "0.9.0"),
     ],
 )
 def test_group_by_list_is_validated(api, gather, message):
@@ -2069,7 +2069,7 @@ def test_group_by_list_changes_the_plan_hash_only_when_it_has_several_stages():
     from omnibenchmark.model.benchmark import Benchmark
 
     def plan(gather):
-        return Benchmark.from_yaml(_SPLIT_YAML.format(api="0.8.0", gather=gather))
+        return Benchmark.from_yaml(_SPLIT_YAML.format(api="0.9.0", gather=gather))
 
     plain = plan("{from: [clustering], group_by: data}")
     split = plan("{from: [clustering], group_by: [data, method]}")
