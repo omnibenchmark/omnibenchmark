@@ -3,6 +3,7 @@
 Tests that created benchmarks and modules can be successfully validated.
 """
 
+from omnibenchmark.model.benchmark import APIVersion
 from click.testing import CliRunner
 from omnibenchmark.cli.create import create_benchmark, create_module
 from omnibenchmark.cli.validate import validate_plan, validate_module
@@ -42,6 +43,9 @@ class TestBenchmarkCreateValidate:
         # Verify benchmark.yaml was created
         benchmark_yaml = benchmark_path / "benchmark.yaml"
         assert benchmark_yaml.exists(), "benchmark.yaml not created"
+        # A new plan declares the latest api_version.
+        latest = APIVersion.latest().value
+        assert f'api_version: "{latest}"' in benchmark_yaml.read_text()
 
         # Verify envs directory and conda file (default backend)
         envs_dir = benchmark_path / "envs"

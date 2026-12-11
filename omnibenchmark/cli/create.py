@@ -15,6 +15,7 @@ import yaml
 from omnibenchmark import __version__
 from omnibenchmark.config import config
 from omnibenchmark.logging import logger
+from omnibenchmark.model.benchmark import APIVersion
 
 from .debug import add_debug_option
 
@@ -740,7 +741,10 @@ def create_benchmark(
             sys.exit(1)
 
         # Run copier
-        copier_data: Dict[str, Any] = {"omnibenchmark_version": __version__}
+        copier_data: Dict[str, Any] = {
+            "omnibenchmark_version": __version__,
+            "api_version": APIVersion.latest().value,
+        }
 
         # If non-interactive, include provided parameters and enable defaults
         if non_interactive:
