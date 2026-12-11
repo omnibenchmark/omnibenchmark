@@ -175,13 +175,26 @@ class BenchmarkValidator:
                 )
             )
 
-        all_modules = self.get_modules()  # type: ignore
-        module_ids = list(all_modules.keys())
-        duplicate_module_ids = _find_duplicate_ids(module_ids)
-        if duplicate_module_ids:
-            errors.append(
-                f"Found duplicate module ids: {', '.join(duplicate_module_ids)}"
-            )
+        # Two modules of one stage with one id are told apart by nothing: with
+        # the same parameters they write to the same directory. Read from the
+        # stages, not `get_modules()`, whose dict keeps one module per id.
+        # One id in two stages is in use (a method and the data it ships
+        # with) and stays allowed.
+        for stage_idx, stage in enumerate(self.stages):  # type: ignore
+            seen: set = set()
+            for module_idx, module in enumerate(stage.modules):
+                if module.id not in seen:
+                    seen.add(module.id)
+                    continue
+                errors.append(
+                    Finding(
+                        f"Module id '{module.id}' is used twice in stage "
+                        f"'{stage.id}'. A module id names one module of its "
+                        f"stage.",
+                        f"stages[{stage_idx}].modules[{module_idx}].id",
+                        code="duplicate-id",
+                    )
+                )
 
         # NB: output ids may intentionally repeat across stages — that is the
         # gather shared-output-id contract (design 010 §3.1): a `gather.from`
@@ -240,17 +253,21 @@ class BenchmarkValidator:
                             )
             for spec in stage.gather or []:
                 producers = self.get_stages_by_output(spec.from_)  # type: ignore
-                if not any(p.id != stage.id for p in producers):
+                # By identity: two stages with one id (reported above) are
+                # still two stages, and the id the gather names is no
+                # candidate for what it should have named.
+                if not any(p is not stage for p in producers):
+                    others = [o for o in output_ids if o != spec.from_]
                     errors.append(
                         Finding(
                             f"Stage '{stage.id}' gathers from output id '{spec.from_}', "
                             f"which no other stage produces"
-                            + did_you_mean(spec.from_, output_ids),
+                            + did_you_mean(spec.from_, others),
                             f"stages[{stage_idx}].gather",
                             token=spec.from_,
                             field="from",
                             code="unknown-output",
-                            suggestion=closest(spec.from_, output_ids),
+                            suggestion=closest(spec.from_, others),
                         )
                     )
 

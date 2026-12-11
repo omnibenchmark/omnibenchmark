@@ -372,7 +372,8 @@ modules:
 Semantics:
 
 - **Matched by module id.** Entries are module ids, not stage ids or paths.
-  A non-matching entry (wrong level, or a typo) is silently ignored, not an error.
+  A non-matching entry (wrong level, or a typo) prunes nothing. It is not an error;
+  `ob validate plan` reports it as a warning (`unknown-module`).
 - **Transitive.** The two modules need not be in adjacent stages — any path
   carrying both is pruned, however many stages separate them.
 - **Symmetric.** `D2: exclude [M2]` and `M2: exclude [D2]` prune the same paths;

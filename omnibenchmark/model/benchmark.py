@@ -714,7 +714,7 @@ class Module(DescribableEntity, SoftwareEnvironmentReference):
             "Symmetric (declaring it on either module is equivalent), transitive "
             "(applies across non-adjacent stages), and OR over the list (a path "
             "is pruned if it contains this module together with any listed one). "
-            "Non-module-id entries are silently ignored."
+            "An entry that is no module id prunes nothing and is reported as a warning."
         ),
     )
     requires: Optional[Dict[str, str]] = Field(
@@ -1997,6 +1997,60 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                             code="unknown-label",
                             suggestion=closest(label, sorted(declared)),
                         )
+
+        # A `requires` key must be a label some node can carry: one a stage
+        # declares in `provides`, a builtin (`name`, `dataset`), or a stage id,
+        # which a gather binds as its group key (010 §3.3). Any other key
+        # matches no lineage, so the module would be pruned everywhere with
+        # no diagnostic. See 008 §2 (no silent absence).
+        known_labels = (
+            {label for stage in self.stages for label in stage.provides or []}
+            | _RESERVED_PROVIDES_LABELS
+            | set(stage_ids)
+        )
+        for i, stage in enumerate(self.stages):
+            for j, module in enumerate(stage.modules):
+                for label in module.requires or {}:
+                    if label in known_labels:
+                        continue
+                    fail(
+                        f"Module '{module.id}' requires label '{label}', "
+                        f"which no stage declares in `provides`"
+                        + did_you_mean(label, sorted(known_labels))
+                        + ". The module would run on no lineage.",
+                        f"stages[{i}].modules[{j}].requires",
+                        token=label,
+                        key=True,
+                        code="unknown-label",
+                        suggestion=closest(label, sorted(known_labels)),
+                    )
+
+        # An `exclude` entry is a module id. Any other entry prunes nothing,
+        # which is allowed (004 §3.6) but usually a typo or a stage id.
+        module_ids = {m.id for stage in self.stages for m in stage.modules}
+        for i, stage in enumerate(self.stages):
+            for j, module in enumerate(stage.modules):
+                for entry in module.exclude or []:
+                    if entry in module_ids:
+                        continue
+                    if entry in stage_ids:
+                        hint = f". '{entry}' is a stage: list its modules instead."
+                        close = None
+                    else:
+                        close = closest(entry, sorted(module_ids))
+                        hint = f" (perhaps you meant '{close}'?)." if close else "."
+                    warnings.warn(
+                        Finding(
+                            f"Module '{module.id}' excludes '{entry}', which "
+                            f"is not a module id, so the entry prunes nothing" + hint,
+                            f"stages[{i}].modules[{j}].exclude",
+                            token=entry,
+                            code="unknown-module",
+                            suggestion=close,
+                        ),
+                        PlanWarning,
+                        stacklevel=2,
+                    )
 
         # A `requires:` gate matches against the upstream lineage, so it needs
         # one to match. Two stage shapes have none, for different reasons, and
