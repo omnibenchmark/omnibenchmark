@@ -91,7 +91,7 @@ def lint_module_config(
 
     diagnostics = check_module_config(data, source_map, file)
     if check_files and not any(d.is_error for d in diagnostics):
-        config = ModuleConfig.model_validate(data)
+        config = ModuleConfig.from_data(data)
         diagnostics += _missing_scripts(config, file.parent, source_map, file)
     return diagnostics
 
@@ -109,4 +109,4 @@ def load_module_config(module_dir: Path) -> ModuleConfig:
     diagnostics = lint_module_config(file, check_files=False)
     if any(d.is_error for d in diagnostics):
         raise ModuleConfigError(diagnostics)
-    return ModuleConfig.model_validate(yaml.safe_load(file.read_text(encoding="utf-8")))
+    return ModuleConfig.from_data(yaml.safe_load(file.read_text(encoding="utf-8")))

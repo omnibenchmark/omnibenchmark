@@ -26,6 +26,8 @@ def _check(text):
         "entrypoints: {pca: pca.py, umap: umap.py}\n",
         # A launcher before the script.
         "entrypoints: {default: denet pca.py}\n",
+        # Keys that YAML does not read as strings: `on` is True.
+        "entrypoints: {default: run.py}\non: push\n123: a\n~: 1\n",
         # Other tools keep their own keys in the file.
         "entrypoints: {default: run.py}\ntemplates: {repo: x}\nname: mod\n",
     ],

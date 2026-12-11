@@ -494,6 +494,16 @@ class TestReadEntrypoint:
         )
         assert resolver._read_entrypoint(tmp_path, "mod1") == "run.py"
 
+    def test_keys_that_yaml_does_not_read_as_strings_are_left_alone(
+        self, resolver, tmp_path
+    ):
+        """`on: push` is the key True in YAML 1.1."""
+        (tmp_path / "omnibenchmark.yaml").write_text(
+            "entrypoints: {default: run.py}\non: push\n123: a\n"
+        )
+        assert resolver._read_entrypoint(tmp_path, "mod1") == "run.py"
+        assert resolver._list_entrypoints(tmp_path) == ["run.py"]
+
 
 class TestRepositoryEntrypointField:
     """Tests for the entrypoint field on Repository model."""

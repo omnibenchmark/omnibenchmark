@@ -61,6 +61,16 @@ class ModuleConfig(BaseModel):
         ),
     )
 
+    @classmethod
+    def from_data(cls, data: Dict[Any, Any]) -> "ModuleConfig":
+        """The model of a file that `check_module_config` found no error in.
+
+        Reads `entrypoints` alone. The other keys are not ours to judge: YAML
+        reads a bare `on:` or `123:` as a key that is no string, which a
+        model that kept them would refuse.
+        """
+        return cls(entrypoints=data["entrypoints"])
+
     def script(self, entrypoint: str) -> Optional[str]:
         """The script of an entrypoint: its last word, after any launcher."""
         return entrypoint_script(self.entrypoints[entrypoint])

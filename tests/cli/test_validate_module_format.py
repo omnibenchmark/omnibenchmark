@@ -48,6 +48,13 @@ def test_a_good_module_is_clean_in_every_format(tmp_path):
 
 
 @pytest.mark.short
+def test_keys_that_yaml_does_not_read_as_strings_are_left_alone(tmp_path):
+    module = _module(tmp_path, "entrypoints:\n  default: run.py\non: push\n123: a\n")
+    result, diagnostics = _json(module)
+    assert result.exit_code == 0 and diagnostics == []
+
+
+@pytest.mark.short
 def test_a_misspelled_key_is_an_error_with_a_fix(tmp_path):
     module = _module(tmp_path, "entrypoint:\n  default: run.py\n")
     result, [d] = _json(module)
