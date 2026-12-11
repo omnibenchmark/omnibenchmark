@@ -190,7 +190,8 @@ class BenchmarkValidator:
                     Finding(
                         f"Module id '{module.id}' is used twice in stage "
                         f"'{stage.id}'. A module id names one module of its "
-                        f"stage.",
+                        f"stage: to run it with several parameter sets, list "
+                        f"them under one module's `parameters`.",
                         f"stages[{stage_idx}].modules[{module_idx}].id",
                         code="duplicate-id",
                     )

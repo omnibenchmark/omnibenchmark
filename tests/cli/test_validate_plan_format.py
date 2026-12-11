@@ -748,6 +748,7 @@ class TestIdsThatUsedToPassSilently:
         assert result.exit_code == 1
         [d] = [d for d in diagnostics if d["code"] == "duplicate-id"]
         assert "used twice in stage 'data'" in d["message"]
+        assert "under one module's `parameters`" in d["message"]
         assert d["path"] == "stages[0].modules[1].id"
 
     def test_one_module_id_in_two_stages_is_allowed(self, tmp_path):
