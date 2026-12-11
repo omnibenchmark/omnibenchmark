@@ -156,3 +156,37 @@ An editor extension uses the JSON to complete an id in `inputs:` or
 `software_environment:`, and to jump from a use to its declaration. The plan
 has to be valid YAML, but it need not pass `ob validate plan`: the command
 also answers for a plan that is half written.
+
+## A module's `omnibenchmark.yaml`
+
+A module names its scripts in an `omnibenchmark.yaml` at the top of its
+repository:
+
+```yaml
+entrypoints:
+  default: run.py
+```
+
+The same two tools cover it. The schema is published at
+`https://docs.omnibenchmark.org/latest/schema/module.schema.json`, and
+`ob schema --module` prints the one of the `ob` you have installed:
+
+```yaml
+# yaml-language-server: $schema=https://docs.omnibenchmark.org/latest/schema/module.schema.json
+entrypoints:
+  default: run.py
+```
+
+`ob validate module` checks what the schema cannot: that every entrypoint's
+script is in the repository. It takes the same `--format` values as
+`ob validate plan`, and reads an unsaved buffer with `--stdin-filename`:
+
+```sh
+ob validate module --format gcc path/to/module
+cat omnibenchmark.yaml | ob validate module --format json --stdin-filename omnibenchmark.yaml
+```
+
+A problem in `omnibenchmark.yaml` is an error, since `ob run` would stop on it.
+A missing `CITATION.cff` or `LICENSE` is a warning unless `--strict` is given.
+Keys other than `entrypoints` are left alone: other tools keep theirs in the
+same file. `config.cfg`, the predecessor of this file, is no longer read.

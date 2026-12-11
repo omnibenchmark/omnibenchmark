@@ -3,7 +3,6 @@
 from omnibenchmark.core.metadata import (
     validate_citation_cff_content,
     validate_license_file_content,
-    validate_omnibenchmark_yaml_content,
     validate_file_structure,
     validate_license_consistency,
     validate_module_files,
@@ -136,67 +135,6 @@ copies or substantial portions of the Software.
         assert ctx.result.has_warnings()
 
 
-class TestValidateOmnibenchmarkYamlContent:
-    """Unit tests for omnibenchmark.yaml content validation."""
-
-    def test_valid_omnibenchmark_yaml(self):
-        """Test validation of valid omnibenchmark.yaml."""
-        yaml_content = """
-name: test_module
-version: "1.0.0"
-description: A test module for benchmarking
-"""
-        ctx = create_validation_context("test_module", warn_mode=False)
-        result, data = validate_omnibenchmark_yaml_content(
-            yaml_content, ctx, "omnibenchmark.yaml"
-        )
-
-        assert result.is_valid()
-        assert len(result.errors) == 0
-        assert isinstance(data, dict)
-        assert data["name"] == "test_module"
-        assert data["version"] == "1.0.0"
-
-    def test_missing_name_field(self):
-        """Test validation fails when name field is missing."""
-        yaml_content = """
-version: "1.0.0"
-description: A test module
-"""
-        ctx = create_validation_context("test_module", warn_mode=True)
-        result, data = validate_omnibenchmark_yaml_content(
-            yaml_content, ctx, "omnibenchmark.yaml"
-        )
-
-        assert ctx.result.is_valid()  # Valid in warn mode
-        assert ctx.result.has_warnings()
-
-    def test_invalid_version_format(self):
-        """Test validation fails for invalid version format."""
-        yaml_content = """
-name: test_module
-version: 1.0  # Should be string
-"""
-        ctx = create_validation_context("test_module", warn_mode=True)
-        result, data = validate_omnibenchmark_yaml_content(
-            yaml_content, ctx, "omnibenchmark.yaml"
-        )
-
-        assert ctx.result.is_valid()  # Valid in warn mode
-        assert ctx.result.has_warnings()
-
-    def test_empty_omnibenchmark_yaml(self):
-        """Test validation handles empty omnibenchmark.yaml."""
-        ctx = create_validation_context("test_module", warn_mode=True)
-        result, data = validate_omnibenchmark_yaml_content(
-            "", ctx, "omnibenchmark.yaml"
-        )
-
-        assert ctx.result.is_valid()  # Valid in warn mode
-        assert ctx.result.has_warnings()
-        assert data is None
-
-
 class TestValidateFileStructure:
     """Unit tests for file structure validation."""
 
@@ -252,9 +190,21 @@ class TestValidateFileStructure:
         assert result.is_valid()
         assert result.has_warnings()
 
+    def test_a_config_cfg_does_not_stand_in_for_omnibenchmark_yaml(self):
+        """config.cfg is no longer read: the module still lacks its yaml."""
+        files_present = {
+            "CITATION.cff": True,
+            "LICENSE": True,
+            "omnibenchmark.yaml": False,
+            "config.cfg": True,
+        }
+        # An error also in warn mode: `ob run` cannot start the module.
+        ctx = create_validation_context("test_module", warn_mode=True)
+        validate_file_structure(files_present, ctx, citation_has_license=False)
 
-class TestValidateLicenseConsistency:
-    """Unit tests for license consistency validation."""
+        assert not ctx.result.is_valid()
+        messages = [issue.message for issue in ctx.result.errors]
+        assert any("config.cfg, which ob no longer reads" in msg for msg in messages)
 
     def test_consistent_licenses(self):
         """Test validation passes when licenses are consistent."""
@@ -313,12 +263,6 @@ Copyright (c) 2023 Test Author
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software").
 """
-        omnibenchmark_content = """
-name: test_module
-version: "1.0.0"
-entrypoints:
-  default: script.py
-"""
         files_present = {
             "CITATION.cff": True,
             "LICENSE": True,
@@ -329,7 +273,6 @@ entrypoints:
             module_id="test_module",
             citation_content=citation_content,
             license_content=license_content,
-            omnibenchmark_content=omnibenchmark_content,
             files_present=files_present,
             warn_mode=False,
         )
@@ -355,7 +298,6 @@ title: Test Module
             module_id="test_module",
             citation_content=citation_content,
             license_content=None,
-            omnibenchmark_content=None,
             files_present=files_present,
             warn_mode=True,
         )
@@ -384,7 +326,6 @@ title: Test Module
             module_id="test_module",
             citation_content=citation_content,
             license_content="MIT License",
-            omnibenchmark_content="name: test\nversion: '1.0'",
             files_present=files_present,
             warn_mode=True,
         )

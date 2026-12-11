@@ -15,7 +15,7 @@ Key responsibilities:
 - ``_node.py`` / ``_graph.py`` / ``_dag_builder.py`` — build and traverse the
   benchmark DAG of stages and modules
 - ``prefetch.py``   — populate the git cache with every repo a benchmark needs
-- ``validate.py`` / ``validator.py`` — run-time validation of a benchmark
+- ``validator.py`` — run-time validation of a benchmark
 - ``cite.py`` / ``metadata.py`` — citation and provenance metadata
 - ``dashboard.py`` / ``_dot.py`` / ``_mermaid.py`` — reporting and visualisation
 

@@ -366,6 +366,15 @@ class TestReadEntrypoint:
         (module_dir / "omnibenchmark.yaml").write_text(yaml.dump(config))
         return module_dir
 
+    @pytest.fixture
+    def module_dir_with_config_cfg(self, tmp_path):
+        """Create a module directory with legacy config.cfg."""
+        module_dir = tmp_path / "legacy_module"
+        module_dir.mkdir()
+
+        (module_dir / "config.cfg").write_text("[DEFAULT]\nSCRIPT = legacy_run.py\n")
+        return module_dir
+
     def test_default_entrypoint(self, resolver, module_dir_with_entrypoints):
         """Default entrypoint key resolves to 'default' entry."""
         result = resolver._read_entrypoint(module_dir_with_entrypoints, "mod1")
@@ -411,6 +420,14 @@ class TestReadEntrypoint:
         assert "default" in error_msg
         assert "preprocess" in error_msg
 
+    def test_config_cfg_is_no_longer_read(self, resolver, module_dir_with_config_cfg):
+        """A module with only a config.cfg is told how to move to the yaml."""
+        with pytest.raises(ValueError, match="No omnibenchmark.yaml found") as exc_info:
+            resolver._read_entrypoint(module_dir_with_config_cfg, "mod1")
+        message = str(exc_info.value)
+        assert "config.cfg, which ob no longer reads" in message
+        assert "entrypoints: {default: <SCRIPT>}" in message
+
     def test_no_config_file_raises(self, resolver, tmp_path):
         """Missing config file raises ValueError mentioning expected files."""
         empty_dir = tmp_path / "empty_module"
@@ -444,6 +461,73 @@ class TestReadEntrypoint:
         assert str(tmp_path / "omnibenchmark.yaml") in message and "'mod1'" in message
         assert "No configuration file found" not in message
         assert "Expected an `entrypoints` mapping" in message
+
+    def test_a_config_cfg_beside_a_broken_yaml_is_not_a_fallback(
+        self, resolver, module_dir_with_config_cfg
+    ):
+        module_dir = module_dir_with_config_cfg
+        (module_dir / "omnibenchmark.yaml").write_text("entrypoint: {default: r.py}\n")
+        with pytest.raises(ValueError, match="perhaps you meant `entrypoints`"):
+            resolver._read_entrypoint(module_dir, "mod1")
+
+    @pytest.mark.parametrize(
+        "content, expected",
+        [
+            ("entrypoints: run.py\n", "must be a mapping"),
+            ("entrypoints: {}\n", "`entrypoints` is empty"),
+            ("entrypoints: {default: 3}\n", "must be a script path"),
+            ("entrypoints: {default: ''}\n", "is empty"),
+        ],
+    )
+    def test_a_malformed_entrypoints_value_is_named(
+        self, resolver, tmp_path, content, expected
+    ):
+        (tmp_path / "omnibenchmark.yaml").write_text(content)
+        with pytest.raises(ValueError) as exc_info:
+            resolver._read_entrypoint(tmp_path, "mod1")
+        assert expected in str(exc_info.value)
+
+    @pytest.mark.parametrize(
+        "sibling", ["wip:", "2: two.py", "note: ''", "n: 3", "q: 'a \"b'"]
+    )
+    def test_an_entrypoint_the_plan_does_not_use_cannot_stop_the_run(
+        self, resolver, tmp_path, sibling
+    ):
+        """A module is someone else's repository at a pinned commit."""
+        (tmp_path / "omnibenchmark.yaml").write_text(
+            f"entrypoints:\n  default: run.py\n  {sibling}\n"
+        )
+        assert resolver._read_entrypoint(tmp_path, "mod1") == "run.py"
+        assert resolver._list_entrypoints(tmp_path) == ["run.py"]
+
+    def test_the_entrypoint_the_plan_uses_must_be_usable(self, resolver, tmp_path):
+        (tmp_path / "omnibenchmark.yaml").write_text(
+            "entrypoints:\n  default: run.py\n  wip:\n"
+        )
+        with pytest.raises(ValueError, match="Line 3: Entrypoint 'wip' must be"):
+            resolver._read_entrypoint(tmp_path, "mod1", entrypoint_key="wip")
+
+    def test_a_syntax_error_is_reported_with_its_line(self, resolver, tmp_path):
+        (tmp_path / "omnibenchmark.yaml").write_text("entrypoints:\n  default: [\n")
+        with pytest.raises(ValueError, match=r"Line \d+: "):
+            resolver._read_entrypoint(tmp_path, "mod1")
+
+    def test_other_top_level_keys_are_left_alone(self, resolver, tmp_path):
+        """Other tools keep their own keys in the file."""
+        (tmp_path / "omnibenchmark.yaml").write_text(
+            "entrypoints: {default: run.py}\ntemplates: {repo: x}\n"
+        )
+        assert resolver._read_entrypoint(tmp_path, "mod1") == "run.py"
+
+    def test_keys_that_yaml_does_not_read_as_strings_are_left_alone(
+        self, resolver, tmp_path
+    ):
+        """`on: push` is the key True in YAML 1.1."""
+        (tmp_path / "omnibenchmark.yaml").write_text(
+            "entrypoints: {default: run.py}\non: push\n123: a\n"
+        )
+        assert resolver._read_entrypoint(tmp_path, "mod1") == "run.py"
+        assert resolver._list_entrypoints(tmp_path) == ["run.py"]
 
 
 class TestRepositoryEntrypointField:

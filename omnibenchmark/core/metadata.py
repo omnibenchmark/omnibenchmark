@@ -115,8 +115,6 @@ class StrictValidationStrategy(ValidationStrategy):
         # These are naturally warnings regardless of strategy
         warning_types = {
             "citation_author_missing_given_name",
-            "omnibenchmark_yaml_invalid_yaml",
-            "omnibenchmark_yaml_not_object",
             "license_file_no_license_language",
             "license_in_file_but_not_citation",
             "license_in_citation_but_not_file",
@@ -496,112 +494,6 @@ def validate_citation_license(
     return result
 
 
-def validate_omnibenchmark_yaml_content(
-    content: str, ctx: ValidationContext, file_path: str = "omnibenchmark.yaml"
-) -> Tuple[ValidationResult, Optional[Dict[str, Any]]]:
-    """Validate omnibenchmark.yaml file content."""
-    result = ValidationResult()
-
-    if not content or not content.strip():
-        # This is typically a warning, not an error
-        warning_issue = ValidationIssue(
-            issue_type="omnibenchmark_yaml_missing",
-            severity=ValidationSeverity.WARNING,
-            path=file_path,
-            module_id=ctx.module_id,
-            message="omnibenchmark.yaml file is empty or missing",
-        )
-        result.add_issue(warning_issue)
-        ctx.merge_result(result)
-        return result, None
-
-    try:
-        data = yaml.safe_load(content)
-    except yaml.YAMLError as e:
-        # YAML parsing errors are typically warnings for omnibenchmark.yaml
-        warning_issue = ValidationIssue(
-            issue_type="omnibenchmark_yaml_invalid_yaml",
-            severity=ValidationSeverity.WARNING,
-            path=file_path,
-            module_id=ctx.module_id,
-            message=f"Invalid YAML syntax in omnibenchmark.yaml: {str(e)}",
-            yaml_error=str(e),
-        )
-        result.add_issue(warning_issue)
-        ctx.merge_result(result)
-        return result, None
-
-    # Validate the parsed data
-    validation_result, validated_data = validate_omnibenchmark_yaml_data(
-        data, ctx, file_path
-    )
-    result.add_issues(validation_result.issues)
-
-    ctx.merge_result(result)
-    return result, validated_data
-
-
-def validate_omnibenchmark_yaml_data(
-    data: Any, ctx: ValidationContext, file_path: str = "omnibenchmark.yaml"
-) -> Tuple[ValidationResult, Optional[Dict[str, Any]]]:
-    """Validate parsed omnibenchmark.yaml data structure."""
-    result = ValidationResult()
-
-    if not isinstance(data, dict):
-        # This is typically a warning
-        warning_issue = ValidationIssue(
-            issue_type="omnibenchmark_yaml_not_object",
-            severity=ValidationSeverity.WARNING,
-            path=file_path,
-            module_id=ctx.module_id,
-            message="omnibenchmark.yaml content must be a YAML object/dictionary",
-        )
-        result.add_issue(warning_issue)
-        return result, None
-
-    # Check for required fields - entrypoints with default
-    if "entrypoints" not in data:
-        warning_issue = ValidationIssue(
-            issue_type="omnibenchmark_yaml_missing_entrypoints",
-            severity=ValidationSeverity.WARNING,
-            path=file_path,
-            module_id=ctx.module_id,
-            message="omnibenchmark.yaml is missing required 'entrypoints' field",
-        )
-        result.add_issue(warning_issue)
-    elif not isinstance(data["entrypoints"], dict):
-        warning_issue = ValidationIssue(
-            issue_type="omnibenchmark_yaml_invalid_entrypoints",
-            severity=ValidationSeverity.WARNING,
-            path=file_path,
-            module_id=ctx.module_id,
-            message="omnibenchmark.yaml 'entrypoints' field must be a dictionary",
-        )
-        result.add_issue(warning_issue)
-    elif "default" not in data["entrypoints"]:
-        warning_issue = ValidationIssue(
-            issue_type="omnibenchmark_yaml_missing_default_entrypoint",
-            severity=ValidationSeverity.WARNING,
-            path=file_path,
-            module_id=ctx.module_id,
-            message="omnibenchmark.yaml 'entrypoints' is missing required 'default' key",
-        )
-        result.add_issue(warning_issue)
-
-    # Validate version format (should be a string)
-    if "version" in data and not isinstance(data["version"], str):
-        warning_issue = ValidationIssue(
-            issue_type="omnibenchmark_yaml_invalid_version_format",
-            severity=ValidationSeverity.WARNING,
-            path=file_path,
-            module_id=ctx.module_id,
-            message=f"omnibenchmark.yaml 'version' field should be a string, got {type(data['version']).__name__}",
-        )
-        result.add_issue(warning_issue)
-
-    return result, data
-
-
 def validate_license_file_content(
     content: str, ctx: ValidationContext, file_path: str = "LICENSE"
 ) -> ValidationResult:
@@ -766,12 +658,20 @@ def validate_file_structure(
         )
         result.add_issue(warning_issue)
 
-    # Missing omnibenchmark.yaml is an error - modules must have this file
+    # A module needs an omnibenchmark.yaml. config.cfg, its predecessor, is
+    # no longer read.
     if not files_present.get("omnibenchmark.yaml", False):
+        legacy = ""
+        if files_present.get("config.cfg", False):
+            legacy = (
+                ". The module has a config.cfg, which ob no longer reads: "
+                "write its SCRIPT as `entrypoints: {default: <SCRIPT>}` in "
+                "omnibenchmark.yaml"
+            )
         ctx.add_issue(
             issue_type="omnibenchmark_yaml_missing",
             path="omnibenchmark.yaml",
-            message="omnibenchmark.yaml file not found",
+            message=f"omnibenchmark.yaml file not found{legacy}",
         )
 
     return result
@@ -795,7 +695,6 @@ def validate_module_files(
     module_id: str,
     citation_content: Optional[str] = None,
     license_content: Optional[str] = None,
-    omnibenchmark_content: Optional[str] = None,
     files_present: Optional[Dict[str, bool]] = None,
     warn_mode: bool = False,
     base_path: str = "",
@@ -834,15 +733,6 @@ def validate_module_files(
                 license_content, ctx, "LICENSE"
             )
             ctx.merge_result(license_result)
-
-        # Validate omnibenchmark.yaml
-        if omnibenchmark_content is not None:
-            omnibenchmark_result, omnibenchmark_data = (
-                validate_omnibenchmark_yaml_content(
-                    omnibenchmark_content, ctx, "omnibenchmark.yaml"
-                )
-            )
-            ctx.merge_result(omnibenchmark_result)
 
         # Validate license consistency
         if citation_content is not None and license_content is not None:

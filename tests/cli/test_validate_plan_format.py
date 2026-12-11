@@ -685,3 +685,124 @@ def test_plan_warnings_print_as_warn_lines(capsys, monkeypatch):
     assert "WARN: about the plan" in err
     assert "WARN: line 3: old form" in err
     assert [args[0] for args in shown] == ["other"]
+
+
+GATED = (
+    HEADER.replace("0.3.0", "0.7.0")
+    + """\
+  - id: data
+    provides: [size]
+    modules:
+      - {id: d, software_environment: host, repository: {url: https://example.org/r, commit: abc}, provides: {size: small}}
+      - {id: e, software_environment: host, repository: {url: https://example.org/r, commit: abc}, provides: {size: big}}
+    outputs:
+      - {id: counts, path: "{module.id}.json"}
+  - id: m
+    inputs: [counts]
+    modules:
+      - {id: x, software_environment: host, repository: {url: https://example.org/r, commit: abc}, requires: {size: small}, exclude: [e]}
+    outputs:
+      - {id: res, path: "{module.id}.json"}
+"""
+)
+
+
+@pytest.mark.short
+class TestIdsThatUsedToPassSilently:
+    def test_the_plan_they_are_cut_from_is_clean(self, tmp_path):
+        result, diagnostics = _diagnostics(tmp_path, GATED)
+        assert result.exit_code == 0 and diagnostics == []
+
+    def test_requires_on_a_label_no_stage_provides(self, tmp_path):
+        bad = GATED.replace("requires: {size: small}", "requires: {sise: small}")
+        result, [d] = _diagnostics(tmp_path, bad)
+        assert result.exit_code == 1
+        assert d["code"] == "unknown-label" and d["suggestion"] == "size"
+        assert (
+            bad.splitlines()[d["range"]["line"] - 1][
+                d["range"]["column"] - 1 : d["range"]["end_column"] - 1
+            ]
+            == "sise"
+        )
+
+    @pytest.mark.parametrize("label", ["name", "dataset"])
+    def test_requires_may_name_a_builtin(self, tmp_path, label):
+        ok = GATED.replace("requires: {size: small}", f"requires: {{{label}: d}}")
+        result, diagnostics = _diagnostics(tmp_path, ok)
+        assert result.exit_code == 0 and diagnostics == []
+
+    def test_requires_on_a_stage_no_gather_groups_by(self, tmp_path):
+        bad = GATED.replace("requires: {size: small}", "requires: {data: d}")
+        result, [d] = _diagnostics(tmp_path, bad)
+        assert result.exit_code == 1
+        assert d["code"] == "unknown-label" and d["suggestion"] is None
+        assert "only below a gather with `group_by: data`" in d["message"]
+
+    def test_requires_may_name_the_stage_a_gather_groups_by(self, tmp_path):
+        ok = (
+            GATED.replace("0.7.0", "0.8.0")
+            + """\
+  - id: summary
+    gather: [{from: res, group_by: data}]
+    modules:
+      - {id: s, software_environment: host, repository: {url: https://example.org/r, commit: abc}}
+    outputs:
+      - {id: table, path: "{module.id}.json"}
+  - id: plot
+    inputs: [table]
+    modules:
+      - {id: p, software_environment: host, repository: {url: https://example.org/r, commit: abc}, requires: {data: d}}
+    outputs:
+      - {id: fig, path: "{module.id}.json"}
+"""
+        )
+        result, diagnostics = _diagnostics(tmp_path, ok)
+        assert result.exit_code == 0, diagnostics
+        assert diagnostics == []
+
+    def test_exclude_naming_no_module_is_a_warning(self, tmp_path):
+        bad = GATED.replace("exclude: [e]", "exclude: [ee, data]")
+        result, diagnostics = _diagnostics(tmp_path, bad)
+        assert result.exit_code == 0
+        typo, stage = diagnostics
+        assert {d["severity"] for d in diagnostics} == {"warning"}
+        assert {d["code"] for d in diagnostics} == {"unknown-module"}
+        assert typo["suggestion"] == "e" and "'data' is a stage" in stage["message"]
+        result, _ = _diagnostics(tmp_path, bad, "--strict")
+        assert result.exit_code == 1
+
+    def test_two_modules_with_one_id_in_a_stage(self, tmp_path):
+        bad = GATED.replace("{id: e,", "{id: d,")
+        result, diagnostics = _diagnostics(tmp_path, bad)
+        assert result.exit_code == 1
+        [d] = [d for d in diagnostics if d["code"] == "duplicate-id"]
+        assert "used twice in stage 'data'" in d["message"]
+        assert "under one module's `parameters`" in d["message"]
+        assert d["path"] == "stages[0].modules[1].id"
+
+    def test_one_module_id_in_two_stages_is_allowed(self, tmp_path):
+        """In use: a method and the data stage that ships with it."""
+        ok = GATED.replace("{id: x,", "{id: d,")
+        result, diagnostics = _diagnostics(tmp_path, ok)
+        assert [d for d in diagnostics if d["code"] == "duplicate-id"] == []
+
+    def test_a_gather_is_not_told_to_use_the_id_it_already_names(self, tmp_path):
+        """With a stage id used twice, the output a gather names is its own."""
+        stage = """\
+  - id: report
+    gather: [{from: counts, group_by: data}]
+    modules:
+      - {id: %s, software_environment: host, repository: {url: https://example.org/r, commit: abc}}
+    outputs:
+      - {id: summary, path: "{module.id}.json"}
+"""
+        plan = GOOD.replace("0.3.0", "0.8.0") + stage % "r"
+        result, diagnostics = _diagnostics(tmp_path, plan)
+        assert result.exit_code == 0, diagnostics
+        twice = plan.replace("id: summary", "id: counts").replace(
+            "  - id: report", "  - id: data"
+        )
+        _, diagnostics = _diagnostics(tmp_path, twice)
+        assert any(d["code"] == "duplicate-id" for d in diagnostics)
+        for d in diagnostics:
+            assert "perhaps you meant 'counts'" not in d["message"]
