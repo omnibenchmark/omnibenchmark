@@ -14,6 +14,7 @@ from omnibenchmark.cli.formatting import show_plan_warnings
 from omnibenchmark.cli.remote import remote
 from omnibenchmark.cli.run import run
 from omnibenchmark.cli.schema import schema
+from omnibenchmark.cli.slice import slice_group
 from omnibenchmark.cli.validate import validate
 
 from .debug import add_debug_option
@@ -83,6 +84,7 @@ cli.add_command(add_debug_option(run))
 cli.add_command(schema)
 cli.add_command(add_debug_option(validate))
 cli.add_command(archive)
+cli.add_command(slice_group)
 cli.add_command(dashboard)
 
 add_debug_option(cli)
