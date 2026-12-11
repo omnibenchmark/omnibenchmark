@@ -300,9 +300,9 @@ of finding, e.g. `unknown-input`, `unknown-environment`, `unknown-stage`,
 `missing-field`, `requires-api-version`, `yaml-syntax`;
 `ob validate plan --help` lists them all. A value of the wrong type is
 `invalid-type`; a value that breaks a rule with no code of its own is
-`invalid-value`. A JSON schema of the plan reports `yaml-syntax`,
-`missing-field`, `invalid-type` and `unknown-key` too, so an editor that uses
-both can pass these to `--ignore`.
+`invalid-value`. The [JSON schema of the plan](editor-support.md)
+reports `yaml-syntax`, `missing-field`, `invalid-type` and `unknown-key` too,
+so an editor that uses both can pass these to `--ignore`.
 
 One run reports every rule the plan breaks. Rules that relate fields, such as
 an input naming an output, are checked once each field has a valid type.
@@ -330,6 +330,12 @@ ob validate plan benchmark.yaml --strict --ignore deprecated
 # Only unknown keys (a misspelled required key is a missing-field)
 ob validate plan benchmark.yaml --select unknown-key
 ```
+
+## Complete and check a plan as you type
+
+`ob schema` prints a JSON schema of the plan. An editor with YAML support
+reads it to complete keys and values, show field descriptions and mark
+mistakes while you type. See [Editor support](editor-support.md).
 
 ## Unknown keys and your own keys
 

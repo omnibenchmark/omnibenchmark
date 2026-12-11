@@ -1,0 +1,13 @@
+# Hooks for repositories that hold a benchmark plan. See
+# https://docs.omnibenchmark.org/latest/editor-support/
+- id: ob-schema
+  name: refresh the JSON schema of the plan
+  description: >-
+    Writes the JSON schema of the installed `ob` to plan.schema.json, so the
+    copy that editors read follows upgrades of omnibenchmark. Set `args` to
+    write it elsewhere.
+  entry: ob schema --output
+  args: [plan.schema.json]
+  language: system
+  pass_filenames: false
+  always_run: true
