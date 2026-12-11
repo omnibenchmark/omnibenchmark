@@ -206,6 +206,80 @@ class TestLocatedReferences:
         )
         assert d["fix"]["range"]["column"] == 37
 
+    @staticmethod
+    def _group_by_list(listed, api="0.9.0"):
+        """GOOD plus `method` and `norm` (siblings below `data`) and a gather."""
+        module = (
+            "software_environment: host, "
+            "repository: {url: https://example.org/r, commit: abc}}\n"
+        )
+        return GOOD.replace("0.3.0", api) + (
+            "  - id: method\n    inputs: [counts]\n    modules:\n"
+            f"      - {{id: m, {module}"
+            "    outputs:\n      - {id: res, path: r.json}\n"
+            "  - id: norm\n    inputs: [counts]\n    modules:\n"
+            f"      - {{id: n, {module}"
+            "    outputs:\n      - {id: normed, path: n.json}\n"
+            f"  - id: agg\n    gather: {{from: res, group_by: {listed}}}\n"
+            "    modules:\n"
+            f"      - {{id: g, {module}"
+            "    outputs:\n      - {id: all, path: all.json}\n"
+        )
+
+    def test_group_by_list_needs_api_0_9_0(self, tmp_path):
+        bad = self._group_by_list("[data, method]", api="0.8.0")
+        plan, result = _run(tmp_path, bad, "--format", "json")
+        [d] = json.loads(result.output)["diagnostics"]
+        assert (d["code"], d["path"]) == (
+            "requires-api-version",
+            "stages[3].gather[0].group_by",
+        )
+        line = bad.splitlines()[26]
+        column = line.index("group_by") + 1
+        assert d["range"] == {
+            "line": 27,
+            "column": column,
+            "end_line": 27,
+            "end_column": line.index("}") + 1,
+        }
+        _, result = _run(tmp_path, bad, "--format", "gcc")
+        assert result.output.startswith(f"{plan}:27:{column}: error: ")
+
+    def test_unknown_stage_in_a_group_by_list_underlines_that_entry(self, tmp_path):
+        bad = self._group_by_list("[data, methd, nope]")
+        plan, result = _run(tmp_path, bad, "--format", "json")
+        typo, nope = json.loads(result.output)["diagnostics"]
+        line = bad.splitlines()[26]
+        column = line.index("methd") + 1
+        entry = {"line": 27, "column": column, "end_line": 27, "end_column": column + 5}
+        assert (typo["code"], typo["path"], typo["range"]) == (
+            "unknown-stage",
+            "stages[3].gather[0].group_by[1]",
+            entry,
+        )
+        assert typo["fix"] == {"range": entry, "text": "method"}
+        assert (nope["code"], nope["range"]["column"], nope["fix"]) == (
+            "unknown-stage",
+            line.index("nope") + 1,
+            None,
+        )
+        _, result = _run(tmp_path, bad, "--format", "gcc")
+        assert result.output.startswith(f"{plan}:27:{column}: error: ")
+
+    def test_group_by_list_without_an_anchor_is_located(self, tmp_path):
+        bad = self._group_by_list("[method, norm]")
+        plan, result = _run(tmp_path, bad, "--format", "json")
+        [d] = json.loads(result.output)["diagnostics"]
+        assert "upstream of all the others" in d["message"]
+        assert (d["code"], d["path"]) == (
+            "invalid-value",
+            "stages[3].gather[0].group_by",
+        )
+        column = bad.splitlines()[26].index("group_by") + 1
+        assert (d["range"]["line"], d["range"]["column"]) == (27, column)
+        _, result = _run(tmp_path, bad, "--format", "gcc")
+        assert result.output.startswith(f"{plan}:27:{column}: error: ")
+
     def test_fix_targets_the_key_not_an_equal_value(self, tmp_path):
         bad = (
             GOOD.replace("0.3.0", "0.8.0")
