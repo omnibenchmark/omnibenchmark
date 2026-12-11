@@ -2040,9 +2040,11 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         # Only the `group_by` target is constrained — a stage merely *called*
         # `dataset` is legal and stays legal in released 0.6 specs.
         for i, stage in enumerate(self.stages):
-            for spec in stage.gather or []:
-                if spec.split_by:
-                    self._anchor_group_by(stage, spec, stage_ids)
+            for j, spec in enumerate(stage.gather or []):
+                if spec.split_by and not self._anchor_group_by(
+                    stage, spec, stage_ids, fail, f"stages[{i}].gather[{j}]"
+                ):
+                    continue
                 if spec.group_by is None:
                     continue
                 if spec.group_by not in stage_ids:
@@ -2111,33 +2113,50 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
                             todo.append(producer.id)
         return seen
 
-    def _anchor_group_by(self, stage: Stage, spec: GatherSpec, stage_ids) -> None:
+    def _anchor_group_by(
+        self, stage: Stage, spec: GatherSpec, stage_ids, fail, path: str
+    ) -> bool:
         """Move the shallowest stage of a `group_by` list into `group_by`.
 
         The anchor is the listed stage every other listed stage descends from;
         it gives the group node, the parent and the label (010 §3.2.2).
+        Reports through `fail` and returns False when the list has no anchor.
         """
         listed = [s for s in (spec.group_by, *spec.split_by) if s is not None]
         if self.api_version < APIVersion.V0_9_0:
-            raise ValueError(
+            fail(
                 f"Stage '{stage.id}' gathers with `group_by: {listed}`; a list "
                 f"requires api_version >= 0.9.0 (this benchmark declares "
-                f"{self.api_version.value})."
+                f"{self.api_version.value}).",
+                f"{path}.group_by",
+                code="requires-api-version",
             )
-        unknown = sorted(set(listed) - set(stage_ids))
-        if unknown:
-            raise ValueError(
+            return False
+        unknown = [s for s in listed if s not in stage_ids]
+        for name in unknown:
+            fail(
                 f"Stage '{stage.id}' gathers with `group_by: {listed}`, but "
-                f"{unknown} is not a known stage id."
+                f"'{name}' is not a known stage id"
+                + did_you_mean(name, sorted(stage_ids))
+                + ".",
+                path,
+                token=name,
+                field="group_by",
+                code="unknown-stage",
+                suggestion=closest(name, sorted(stage_ids)),
             )
+        if unknown:
+            return False
         upstream = {s: self._upstream_stages(s) for s in listed}
         anchors = [a for a in listed if all(a in upstream[s] for s in listed if s != a)]
         if not anchors:
-            raise ValueError(
+            fail(
                 f"Stage '{stage.id}' gathers with `group_by: {listed}`, but no "
                 f"listed stage is upstream of all the others. The shallowest "
-                f"one is the group node; the rest must descend from it."
+                f"one is the group node; the rest must descend from it.",
+                f"{path}.group_by",
             )
+            return False
         spec.group_by = anchors[0]
         # Root first: the order a `path` gather nests the key directories in.
         order = [st.id for st in self.stages]
@@ -2145,6 +2164,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             (s for s in listed if s != anchors[0]),
             key=lambda s: (len(upstream[s]), order.index(s)),
         )
+        return True
 
     def lineage_errors(self) -> List[str]:
         """Stages or modules that no lineage through the plan can reach.
