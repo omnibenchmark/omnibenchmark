@@ -96,6 +96,7 @@ class ModuleResolver:
         # working directory. Serialize the local-path read-decide-copy-write
         # block so the cache can deduplicate copies as intended.
         self._dirty_copy_lock = threading.Lock()
+        self._apptainer_link_lock = threading.Lock()
 
     def populate_cache(self, module: Module) -> Path:
         """
@@ -593,28 +594,30 @@ class ModuleResolver:
             )
         else:
             # Local SIF file, create symlink
-            source_path = self.benchmark_dir / env.apptainer
+            source_path = (self.benchmark_dir / env.apptainer).absolute()
             if not source_path.exists():
-                logger.error(
+                raise ValueError(
                     f"Apptainer SIF file not found: {source_path} (for env '{env_id}')"
                 )
-                return None
 
-            # Destination path
-            dest_filename = f"{env_id}.sif"
-            dest_path = envs_dir / dest_filename
+            dest_path = envs_dir / f"{env_id}.sif"
 
-            # Create symlink (overwrite if exists)
+            # Several modules can prepare the same environment concurrently.
             try:
-                if dest_path.exists() or dest_path.is_symlink():
-                    dest_path.unlink()
-                dest_path.symlink_to(source_path.absolute())
-                logger.info(
-                    f"Created symlink for apptainer image: {source_path} -> {dest_path}"
-                )
-            except Exception as e:
-                logger.error(f"Failed to create symlink for apptainer image: {e}")
-                return None
+                with self._apptainer_link_lock:
+                    if not (
+                        dest_path.is_symlink() and dest_path.readlink() == source_path
+                    ):
+                        dest_path.unlink(missing_ok=True)
+                        dest_path.symlink_to(source_path)
+                        logger.info(
+                            f"Created symlink for apptainer image: {source_path} -> {dest_path}"
+                        )
+            except OSError as e:
+                raise ValueError(
+                    f"Failed to link Apptainer image for env '{env_id}' "
+                    f"at {dest_path}: {e}"
+                ) from e
 
             # Return path relative to output_dir
             relative_path = dest_path.relative_to(self.output_dir)

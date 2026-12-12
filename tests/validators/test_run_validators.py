@@ -242,6 +242,24 @@ def test_cli_validate_outputs_reports_a_broken_plan(project):
 
 
 @pytest.mark.short
+def test_cli_validate_outputs_reports_missing_local_sif(project, caplog):
+    plan = project.dir / "benchmark.yaml"
+    plan.write_text(
+        plan.read_text()
+        .replace("software_backend: host", "software_backend: apptainer")
+        .replace("description: host", "apptainer: missing.sif")
+        + "validators:\n  env: host\n"
+    )
+    result = CliRunner().invoke(
+        validate, ["outputs", str(plan), "--out-dir", str(project.out)]
+    )
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "missing.sif" in caplog.text
+    assert not (project.out / ".validation" / "Snakefile").exists()
+
+
+@pytest.mark.short
 def test_cli_validate_outputs_passes_exit_code(project, monkeypatch):
     seen = {}
 
