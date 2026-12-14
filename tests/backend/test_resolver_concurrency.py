@@ -15,13 +15,17 @@ deduplicate copies as intended.
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from threading import Barrier, BrokenBarrierError
 
 import pytest
+from click.testing import CliRunner
 
 from omnibenchmark.backend.resolver import ModuleResolver
+from omnibenchmark.cli.main import cli
 from omnibenchmark.model import Module, Repository
 
 
@@ -143,6 +147,78 @@ class TestConcurrentLocalPathResolve:
         assert len(resolved) == n
         work_dirs = {r.module_dir for r in resolved}
         assert len(work_dirs) == 1
+
+
+@pytest.mark.short
+@pytest.mark.parametrize("link_fails", [False, True], ids=["shared", "link-error"])
+def test_parallel_dry_run_with_local_apptainer(
+    tmp_path, local_module_repo, monkeypatch, caplog, link_fails
+):
+    caplog.set_level(logging.INFO, logger="omnibenchmark")
+    monkeypatch.chdir(tmp_path)
+    image = tmp_path / "test.sif"
+    image.touch()
+    probe = tmp_path / "symlink-probe"
+    try:
+        probe.symlink_to(image)
+    except (NotImplementedError, OSError):
+        pytest.skip("Symlinks are unavailable")
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(
+        """id: parallel_apptainer
+description: Synthetic benchmark for parallel environment resolution
+version: "1.0"
+benchmarker: Unit tests
+api_version: "0.8.0"
+software_backend: apptainer
+software_environments:
+  env:
+    apptainer: test.sif
+stages:
+  - id: data
+    modules:
+      - id: a
+        software_environment: env
+        repository: {url: ./myrepo, commit: main, entrypoint: default}
+      - id: b
+        software_environment: env
+        repository: {url: ./myrepo, commit: main, entrypoint: default}
+    outputs:
+      - id: data.result
+        path: "{module.id}.txt"
+"""
+    )
+    barrier = Barrier(2, timeout=0.5)
+    symlink_to = Path.symlink_to
+
+    def overlap_sif_link_creation(path, *args, **kwargs):
+        if path.name == "env.sif":
+            if link_fails:
+                raise PermissionError("test denied symlink creation")
+            # Expose the race by letting both workers reach creation before either writes.
+            # A resolver that serializes link creation releases the first after the timeout.
+            try:
+                barrier.wait()
+            except BrokenBarrierError:
+                pass
+        return symlink_to(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "symlink_to", overlap_sif_link_creation)
+    # Debug mode keeps the parallel CLI workers from muting pytest's log capture.
+    result = CliRunner().invoke(
+        cli, ["--debug", "run", str(plan), "--dirty", "--dry", "--cores", "2"]
+    )
+    snakefile_path = tmp_path / "out" / "Snakefile"
+    if link_fails:
+        assert result.exit_code != 0, result.output
+        assert "test denied symlink creation" in caplog.text
+        assert not snakefile_path.exists()
+        return
+
+    assert result.exit_code == 0, result.output
+    snakefile = snakefile_path.read_text()
+    assert snakefile.count('container: ".envs/env.sif"') == 2, snakefile
+    assert (tmp_path / "out" / ".envs" / "env.sif").resolve() == image
 
 
 def _init_multi_entrypoint_repo(repo_dir: Path) -> None:
