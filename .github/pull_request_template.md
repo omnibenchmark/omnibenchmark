@@ -11,7 +11,6 @@ Provide a small description of Pull Request.
 - [ ] My CLI method respects the signature defined in the task.
 - [ ] I have documented the CLI method accordingly.
 - [ ] I have added tests to cover my changes.
-- [ ] I have added a CHANGELOG entry.
 
 ## Remarks for the reviewer:
 
