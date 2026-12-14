@@ -188,7 +188,7 @@ stages:
         path: "{module.id}.txt"
 """
     )
-    barrier = Barrier(2, timeout=2)
+    barrier = Barrier(2, timeout=0.5)
     symlink_to = Path.symlink_to
 
     def overlap_sif_link_creation(path, *args, **kwargs):
