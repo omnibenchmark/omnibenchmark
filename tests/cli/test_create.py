@@ -421,7 +421,7 @@ def test_create_module_python_entrypoint_template(tmp_path):
         assert src_main.exists()
         main_content = src_main.read_text()
         assert "def process_data(args):" in main_content
-        assert "output_dir = Path(args.output_dir)" in main_content
+        assert "for output_id, path in args.outputs.items():" in main_content
 
 
 @pytest.mark.short
@@ -453,7 +453,7 @@ def test_create_module_r_entrypoint_template(tmp_path):
         assert content.startswith("#!/usr/bin/env Rscript")
         assert "library(argparse)" in content
         assert "ArgumentParser(description=" in content
-        assert "args <- parser$parse_args()" in content
+        assert "args <- parser$parse_known_args()[[1]]" in content
         assert 'source("src/main.R")' in content
 
         # Check that it's executable
@@ -466,7 +466,7 @@ def test_create_module_r_entrypoint_template(tmp_path):
         assert src_main.exists()
         main_content = src_main.read_text()
         assert "process_data <- function(args)" in main_content
-        assert "dir.create(args$output_dir" in main_content
+        assert "for (output_id in names(args$outputs))" in main_content
 
 
 @pytest.mark.short
@@ -498,7 +498,7 @@ def test_create_module_bash_entrypoint_template(tmp_path):
         assert content.startswith("#!/bin/bash")
         assert "set -euo pipefail" in content
         assert "while [[ $# -gt 0 ]]" in content
-        assert "--output_dir)" in content
+        assert "--output)" in content
         assert "--name)" in content
         assert 'source "$(dirname "$0")/src/main.sh"' in content
 
@@ -512,7 +512,7 @@ def test_create_module_bash_entrypoint_template(tmp_path):
         assert src_main.exists()
         main_content = src_main.read_text()
         assert "process_data() {" in main_content
-        assert 'mkdir -p "$OUTPUT_DIR"' in main_content
+        assert 'for spec in "${OUTPUTS[@]}"; do' in main_content
 
 
 @pytest.mark.short

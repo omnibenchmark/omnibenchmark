@@ -8,8 +8,7 @@ def process_data(args):
 
     Args:
         args: Parsed arguments from argparse containing:
-            - output_dir: Output directory path
-            - name: Module name
+            - outputs: {output id: path to write}, one entry per --output
 {%- if stage_inputs %}
 {%- for input in stage_inputs %}
             - {{ input.var_name }}: Input files for {{ input.id }} (CLI: --{{ input.id }})
@@ -19,10 +18,6 @@ def process_data(args):
           in Python variable names (e.g., 'data_raw') but preserve dots in CLI args.
 {%- endif %}
     """
-    output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    print(f"Processing module: {args.name}")
 {%- if stage_inputs %}
 
     # Access stage inputs
@@ -35,14 +30,15 @@ def process_data(args):
     # TODO: Implement your processing logic here
     # Example: Read inputs, process, write outputs
 
-    # Write a simple output file
-    output_file = output_dir / f"{args.name}_result.txt"
-    with open(output_file, 'w') as f:
-        f.write(f"Processed module: {args.name}\n")
+    # Write each declared output to exactly the path ob gave for it.
+    for output_id, path in args.outputs.items():
+        output_file = Path(path)
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_file, 'w') as f:
+            f.write(f"Output: {output_id}\n")
 {%- if stage_inputs %}
 {%- for input in stage_inputs %}
-        f.write(f"{{ input.id }}: {len({{ input.var_name }}_files)} file(s)\n")
+            f.write(f"{{ input.id }}: {len({{ input.var_name }}_files)} file(s)\n")
 {%- endfor %}
 {%- endif %}
-
-    print(f"Results written to: {output_file}")
+        print(f"Wrote {output_id}: {output_file}")

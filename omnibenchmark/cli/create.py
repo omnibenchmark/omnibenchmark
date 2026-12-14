@@ -1,5 +1,6 @@
 """CLI commands for creating new benchmarks and modules using templates"""
 
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -354,7 +355,7 @@ def _extract_stage_inputs(
         if not target_stage.inputs:
             logger.info(
                 f"Stage '{stage_id}' has no inputs (initial stage). "
-                f"Module will only require --output_dir and --name."
+                f"Module will only take --output ID=PATH."
             )
             return []
 
@@ -530,9 +531,13 @@ def _generate_module_yaml_snippet(
             repo_url = str(module_path)
 
         # Create the module entry
-        # Use provided module_id or generate from module_name
+        # Use provided module_id or generate from module_name. Either way it
+        # must be an identifier from api 0.8.0 (004 §3.13): `my-tool` -> `my_tool`.
         if module_id is None:
-            module_id = module_name.replace(" ", "_").replace("-", "_").lower()
+            module_id = module_name.lower()
+        module_id = re.sub(r"[^A-Za-z0-9_]", "_", module_id)
+        if module_id[:1].isdigit():
+            module_id = f"_{module_id}"
 
         module_entry = {
             "id": module_id,

@@ -12,13 +12,13 @@ sys.path.insert(0, str(src_dir))
 from main import process_data
 
 def parse_args():
-    parser = argparse.ArgumentParser(description='OmniBenchmark module')
+    # allow_abbrev=False: a prefix like --out must not match a declared flag.
+    parser = argparse.ArgumentParser(description='OmniBenchmark module',
+                                     allow_abbrev=False)
 
-    # Required by OmniBenchmark
-    parser.add_argument('--output_dir', type=str, required=True,
-                       help='Output directory for results')
-    parser.add_argument('--name', type=str, required=True,
-                       help='Module name/identifier')
+    # ob passes one --output ID=PATH per output the stage declares (api >= 0.8.0)
+    parser.add_argument('--output', action='append', default=[], metavar='ID=PATH',
+                       help='Where to write the output ID (repeated, one per output)')
 
 {%- if stage_inputs %}
     # Stage-specific inputs
@@ -32,13 +32,19 @@ def parse_args():
     # parser.add_argument('--input', type=str, help='Input file')
 {%- endif %}
 
-    return parser.parse_args()
+    # parse_known_args: ob also passes --output_dir and --name (until api 0.10)
+    # and the plan's parameters; ignore what this module does not declare.
+    args, _ = parser.parse_known_args()
+    # Split on the first '=' only: a path may contain '='.
+    args.outputs = dict(o.split('=', 1) for o in args.output)
+    if not args.outputs:
+        parser.error('no --output ID=PATH given (needs a plan at api_version >= 0.8.0)')
+    return args
 
 def main():
     args = parse_args()
 
-    print(f"Output directory: {args.output_dir}")
-    print(f"Module name: {args.name}")
+    print(f"Outputs: {args.outputs}")
 {%- if stage_inputs %}
 {%- for input in stage_inputs %}
     print(f"{{ input.id }}: {args.{{ input.var_name }}}")
@@ -62,11 +68,9 @@ source("src/main.R")
 # Parse command line arguments
 parser <- ArgumentParser(description="OmniBenchmark module")
 
-# Required by OmniBenchmark
-parser$add_argument("--output_dir", dest="output_dir", type="character", required=TRUE,
-                   help="Output directory for results")
-parser$add_argument("--name", dest="name", type="character", required=TRUE,
-                   help="Module name/identifier")
+# ob passes one --output ID=PATH per output the stage declares (api >= 0.8.0)
+parser$add_argument("--output", action="append", metavar="ID=PATH",
+                   help="Where to write the output ID (repeated, one per output)")
 
 {%- if stage_inputs %}
 # Stage-specific inputs
@@ -81,10 +85,21 @@ parser$add_argument("--{{ input.id }}", dest="{{ input.var_name }}",
 # parser$add_argument("--input", dest="input", type="character", help="Input file")
 {%- endif %}
 
-args <- parser$parse_args()
+# parse_known_args: ob also passes --output_dir and --name (until api 0.10)
+# and the plan's parameters; ignore what this module does not declare.
+args <- parser$parse_known_args()[[1]]
 
-cat("Output directory:", args$output_dir, "\n")
-cat("Module name:", args$name, "\n")
+# Split on the first '=' only: a path may contain '='.
+args$outputs <- list()
+for (o in unlist(args$output)) {
+  i <- regexpr("=", o, fixed = TRUE)
+  args$outputs[[substr(o, 1, i - 1)]] <- substr(o, i + 1, nchar(o))
+}
+if (length(args$outputs) == 0) {
+  stop("no --output ID=PATH given (needs a plan at api_version >= 0.8.0)")
+}
+
+cat("Outputs:", paste(names(args$outputs), unlist(args$outputs), sep = "=", collapse = " "), "\n")
 {%- if stage_inputs %}
 {%- for input in stage_inputs %}
 cat("{{ input.id }}:", args${{ input.var_name }}, "\n")
@@ -103,8 +118,8 @@ set -euo pipefail
 source "$(dirname "$0")/src/main.sh"
 
 # Parse command line arguments
-OUTPUT_DIR=""
-NAME=""
+# OUTPUTS holds one ID=PATH per output the stage declares (api >= 0.8.0)
+OUTPUTS=()
 {%- if stage_inputs %}
 {%- for input in stage_inputs %}
 {{ input.var_name_upper }}=()
@@ -113,12 +128,12 @@ NAME=""
 
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --output_dir)
-      OUTPUT_DIR="$2"
+    --output)
+      OUTPUTS+=("$2")
       shift 2
       ;;
-    --name)
-      NAME="$2"
+    --output_dir|--name)
+      # Still passed by ob until api 0.10; not used.
       shift 2
       ;;
 {%- if stage_inputs %}
@@ -134,20 +149,20 @@ while [[ $# -gt 0 ]]; do
 {%- endfor %}
 {%- endif %}
     *)
-      echo "Unknown option $1"
-      exit 1
+      # Parameters and anything else this module does not declare.
+      shift
       ;;
   esac
 done
 
 # Check required arguments
-if [[ -z "$OUTPUT_DIR" || -z "$NAME" ]]; then
-    echo "Usage: $0 --output_dir DIR --name NAME [inputs...]"
+if [[ ${{ '{' }}#OUTPUTS[@]{{ '}' }} -eq 0 ]]; then
+    echo "no --output ID=PATH given (needs a plan at api_version >= 0.8.0)" >&2
+    echo "Usage: $0 --output ID=PATH [--output ID=PATH ...] [inputs...]" >&2
     exit 1
 fi
 
-echo "Output directory: $OUTPUT_DIR"
-echo "Module name: $NAME"
+echo "Outputs: ${OUTPUTS[*]}"
 {%- if stage_inputs %}
 {%- for input in stage_inputs %}
 echo "{{ input.id }}: ${{ '{' }}{{ input.var_name_upper }}[@]{{ '}' }}"

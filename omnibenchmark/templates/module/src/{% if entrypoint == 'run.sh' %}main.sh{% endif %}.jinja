@@ -5,8 +5,7 @@
 # Process data using parsed command-line arguments
 #
 # Expects global variables to be set:
-#   - OUTPUT_DIR: Output directory path
-#   - NAME: Module name
+#   - OUTPUTS: Array of ID=PATH, one per --output
 {%- if stage_inputs %}
 {%- for input in stage_inputs %}
 #   - {{ input.var_name_upper }}: Array of input files for {{ input.id }} (CLI: --{{ input.id }})
@@ -16,10 +15,6 @@
 #   uppercased in bash variable names (e.g., 'DATA_RAW') but preserve dots in CLI args.
 {%- endif %}
 process_data() {
-    # Create output directory if needed
-    mkdir -p "$OUTPUT_DIR"
-
-    echo "Processing module: $NAME"
 {%- if stage_inputs %}
 
     # Access stage inputs
@@ -34,16 +29,20 @@ process_data() {
     # TODO: Implement your processing logic here
     # Example: Read inputs, process, write outputs
 
-    # Write a simple output file
-    local output_file="$OUTPUT_DIR/${NAME}_result.txt"
-    {
-        echo "Processed module: $NAME"
+    # Write each declared output to exactly the path ob gave for it.
+    local spec output_id output_file
+    for spec in "${OUTPUTS[@]}"; do
+        output_id="${spec%%=*}"   # split on the first '=' only
+        output_file="${spec#*=}"
+        mkdir -p "$(dirname "$output_file")"
+        {
+            echo "Output: $output_id"
 {%- if stage_inputs %}
 {%- for input in stage_inputs %}
-        echo "{{ input.id }}: ${{ '{' }}#{{ input.var_name_upper }}[@]{{ '}' }} file(s)"
+            echo "{{ input.id }}: ${{ '{' }}#{{ input.var_name_upper }}[@]{{ '}' }} file(s)"
 {%- endfor %}
 {%- endif %}
-    } > "$output_file"
-
-    echo "Results written to: $output_file"
+        } > "$output_file"
+        echo "Wrote $output_id: $output_file"
+    done
 }

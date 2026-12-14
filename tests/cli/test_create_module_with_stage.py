@@ -1,9 +1,12 @@
 """Tests for create module with --benchmark and --for-stage options."""
 
+import shutil
+import subprocess
+
 import pytest
 from click.testing import CliRunner
 
-from omnibenchmark.cli.create import create_module
+from omnibenchmark.cli.create import _generate_module_yaml_snippet, create_module
 
 
 @pytest.fixture
@@ -105,8 +108,8 @@ def test_create_module_with_stage_for_initial_stage(tmp_path, sample_benchmark_y
 
     # Check that entrypoint has correct CLI parsing (no stage inputs for initial stage)
     entrypoint_content = (module_dir / "run.py").read_text()
-    assert "--output_dir" in entrypoint_content
-    assert "--name" in entrypoint_content
+    assert "'--output', action='append'" in entrypoint_content
+    assert "parse_known_args()" in entrypoint_content
     # Should not have stage-specific inputs since it's an initial stage
     assert "--data.raw" not in entrypoint_content
 
@@ -145,8 +148,8 @@ def test_create_module_with_stage_for_methods_stage(tmp_path, sample_benchmark_y
 
     # Check that entrypoint has correct CLI parsing with stage inputs
     entrypoint_content = (module_dir / "run.py").read_text()
-    assert "--output_dir" in entrypoint_content
-    assert "--name" in entrypoint_content
+    assert "'--output', action='append'" in entrypoint_content
+    assert "parse_known_args()" in entrypoint_content
     assert "--data.raw" in entrypoint_content
     assert "--data.meta" in entrypoint_content
 
@@ -192,8 +195,8 @@ def test_create_module_with_stage_r_entrypoint(tmp_path, sample_benchmark_yaml):
 
     # Check that entrypoint has correct CLI parsing
     entrypoint_content = (module_dir / "run.R").read_text()
-    assert "--output_dir" in entrypoint_content
-    assert "--name" in entrypoint_content
+    assert '"--output", action="append"' in entrypoint_content
+    assert "parse_known_args()" in entrypoint_content
     assert "--methods.result" in entrypoint_content
     assert "--data.raw" in entrypoint_content
 
@@ -237,8 +240,8 @@ def test_create_module_with_stage_sh_entrypoint(tmp_path, sample_benchmark_yaml)
 
     # Check that entrypoint has correct CLI parsing
     entrypoint_content = (module_dir / "run.sh").read_text()
-    assert "--output_dir" in entrypoint_content
-    assert "--name" in entrypoint_content
+    assert "--output)" in entrypoint_content
+    assert "--output_dir|--name)" in entrypoint_content
     assert "--data.raw" in entrypoint_content
     assert "--data.meta" in entrypoint_content
 
@@ -358,7 +361,116 @@ def test_create_module_without_stage(tmp_path):
 
     # Check that entrypoint has basic CLI parsing without stage inputs
     entrypoint_content = (module_dir / "run.py").read_text()
-    assert "--output_dir" in entrypoint_content
-    assert "--name" in entrypoint_content
+    assert "'--output', action='append'" in entrypoint_content
+    assert "parse_known_args()" in entrypoint_content
     # Should have comment about adding custom inputs
     assert "Add your custom input arguments here" in entrypoint_content
+
+
+def _r_argparse_available() -> bool:
+    if not shutil.which("Rscript"):
+        return False
+    probe = subprocess.run(
+        ["Rscript", "-e", "library(argparse)"], capture_output=True, text=True
+    )
+    return probe.returncode == 0
+
+
+@pytest.mark.short
+@pytest.mark.parametrize(
+    "entrypoint",
+    [
+        "run.py",
+        "run.sh",
+        pytest.param(
+            "run.R",
+            marks=pytest.mark.skipif(
+                not _r_argparse_available(), reason="Rscript with argparse missing"
+            ),
+        ),
+    ],
+)
+def test_scaffolded_module_writes_each_output_where_ob_says(
+    tmp_path, sample_benchmark_yaml, entrypoint
+):
+    """Run a scaffolded entrypoint the way ob 0.8 does: one --output ID=PATH per
+    output, plus the --output_dir / --name it still passes and a parameter."""
+    module_dir = tmp_path / "mod"
+    result = CliRunner().invoke(
+        create_module,
+        [
+            str(module_dir),
+            "--benchmark",
+            str(sample_benchmark_yaml),
+            "--for-stage",
+            "methods",
+            "--non-interactive",
+            "--name",
+            "mod",
+            "--entrypoint",
+            entrypoint,
+        ],
+    )
+    assert result.exit_code == 0, result.output
+
+    out = tmp_path / "out" / "methods.mod"
+    target = out / "a=b" / "result.json"  # '=' in the path, split on the first only
+    inputs = tmp_path / "raw.json"
+    inputs.touch()
+    run = subprocess.run(
+        [
+            str(module_dir / entrypoint),
+            "--data.raw",
+            str(inputs),
+            "--data.meta",
+            str(inputs),
+            "--output_dir",
+            str(out),
+            "--name",
+            "mod",
+            "--output",
+            f"methods.result={target}",
+            "--some_param",
+            "3",
+        ],
+        cwd=module_dir,
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "Output: methods.result" in target.read_text()
+    # Nothing else is written: no file built from --output_dir / --name.
+    assert [p for p in out.rglob("*") if p.is_file()] == [target]
+
+
+@pytest.mark.short
+def test_scaffolded_module_refuses_to_run_without_output(
+    tmp_path, sample_benchmark_yaml
+):
+    """A pre-0.8 invocation (no --output) fails instead of writing elsewhere."""
+    module_dir = tmp_path / "mod"
+    CliRunner().invoke(
+        create_module,
+        [str(module_dir), "--non-interactive", "--name", "mod"],
+    )
+    run = subprocess.run(
+        [str(module_dir / "run.sh"), "--output_dir", str(tmp_path), "--name", "m"],
+        cwd=module_dir,
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode != 0
+    assert "--output ID=PATH" in run.stderr
+
+
+@pytest.mark.short
+def test_module_snippet_id_is_an_identifier(tmp_path, sample_benchmark_yaml):
+    snippet = _generate_module_yaml_snippet(
+        benchmark_path=sample_benchmark_yaml,
+        stage_id="methods",
+        module_path=tmp_path / "pca-mytool",
+        module_name="Pca Mytool",
+        module_id="pca-mytool",
+        non_interactive=True,
+    )
+    assert "- id: pca_mytool" in snippet
