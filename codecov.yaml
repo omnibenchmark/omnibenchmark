@@ -7,8 +7,7 @@ coverage:
         informational: true
     project:
       default:
-        threshold: 3%
-        informational: true
+        target: 75%
 
   ignore:
     - "tests/"
