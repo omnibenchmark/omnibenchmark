@@ -916,6 +916,33 @@ part of the benchmark itself. The
 [design document on filtering](https://github.com/omnibenchmark/omnibenchmark/blob/main/docs/design/008-filtering.md)
 explains how they combine.
 
+## Start a run from a snapshot
+
+A snapshot is one file holding part of a finished run: the stages up to a cut, with everything they depend on. Another run of the same plan, or of a plan that differs only after the cut, starts from it and computes the rest. This is experimental (design 017), and needs `api_version: "0.8.0"` or later.
+
+Pack what a run produced, up to a stage:
+
+```sh
+ob run benchmark.yaml
+ob archive benchmark.yaml --until preprocessing
+# created snapshots/bench-1.0-3f2a91c0-until-preprocessing_8d41e7aa.tar.gz
+```
+
+Start a run from the snapshots that match:
+
+```sh
+ob run benchmark.yaml --out-dir out2 --use-snapshots --dry   # only report
+ob run benchmark.yaml --out-dir out2 --use-snapshots
+```
+
+- A snapshot matches when the plan computes the same hash for it. The hash covers, for every node in the snapshot, the module's repository and commit, its entrypoint, environment, parameters and output paths, and the same for all its ancestors. Change any of them and the snapshot is not used.
+- `--group-by STAGE` packs one snapshot per node of that stage, for example one per dataset.
+- `--base-until STAGE` leaves out what the snapshot up to that stage holds. The file is smaller and is used together with that one.
+- `--squashfs` writes a squashfs image (needs `mksquashfs` 4.5 or later). Where FUSE and `squashfuse` are available, `--use-snapshots` mounts it read-only under `out/.slices` instead of extracting it; `ob slice unmount --out-dir out2` releases it.
+- Snapshots go to `snapshots/` next to the plan. To keep them elsewhere: `ob config --local snapshots.path /data/snapshots`, which writes `.ob/config` next to the plan (git ignores that directory).
+- `ob archive` refuses a node that failed, that never ran, or that an earlier version of the plan produced: run the plan to completion first.
+- Not covered yet: nodes below a `foreach` output (cut above them with `--until`), and a remote store.
+
 ## Run modules in a container
 
 With `software_backend: apptainer`, each software environment names a
