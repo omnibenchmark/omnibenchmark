@@ -14,6 +14,18 @@ This project adheres to [Semantic Versioning](https://semver.org/) and [Conventi
 - feat: `ob describe environments BENCHMARK` lists each software environment's name, description, available backends (active one marked) and the modules using it
 - feat: `software_environment` on a module or metric collector is optional under `software_backend: host`, which also no longer needs a `software_environments` block; omitting it with more than one environment on another backend is a validation error naming the module (#127)
 
+## [0.9.0](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.3...v0.9.0) (2026-12-18)
+
+
+### Features
+
+* api 0.9.0 structured software environments and environments file ([#398](https://github.com/omnibenchmark/omnibenchmark/issues/398)) ([ad5a1a4](https://github.com/omnibenchmark/omnibenchmark/commit/ad5a1a47e74cb9c76362b5250707d841425d17f2))
+
+
+### Bug fixes
+
+* preserve local Apptainer environments in parallel runs ([#461](https://github.com/omnibenchmark/omnibenchmark/issues/461)) ([73a48a2](https://github.com/omnibenchmark/omnibenchmark/commit/73a48a217c8b1b9828d7c4a088f90ff4ad044381))
+
 ## [0.8.3](https://github.com/omnibenchmark/omnibenchmark/compare/v0.8.2...v0.8.3) (2026-12-11)
 
 
