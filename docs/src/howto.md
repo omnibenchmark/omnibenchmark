@@ -957,6 +957,89 @@ a registry for anything you share. We no longer recommend building SIF files
 by hand as the way to provide environments: publish a Docker image and
 reference it instead.
 
+## Keep software environments in a separate file
+
+From `api_version: "0.9.0"`, `software_environments` can be a path to a YAML file instead of an inline mapping. The benchmark keeps only the choice of backend:
+
+```yaml
+id: bench1
+benchmarker: "Mary the Benchmarker, mary@uzh.ch"
+version: "1.0"
+api_version: "0.9.0"
+software_backend: conda
+software_environments: shared/environments.yaml
+
+stages:
+  - id: data
+    modules:
+      - id: D1
+        repository:
+          url: https://github.com/omnibenchmark-example/data.git
+          commit: a21cdbd
+    outputs:
+      - id: data_image
+        path: "{module.id}.png"
+```
+
+`shared/environments.yaml` maps each environment id to the backends it can run under, with optional descriptions beside them:
+
+```yaml
+software_environments:
+  python:
+    - {type: conda, uri: envs/python.yaml}          # shared/envs/python.yaml
+    - {type: apptainer, uri: oras://registry.example/python.sif}
+software_environments_metadata:
+  python: {name: Python, description: "Python 3.12 with numpy"}
+```
+
+- The include path is relative to the benchmark YAML, and the file lies in the benchmark's directory or below it. So do the local conda files and apptainer images: a path that leaves the directory is an error.
+- Local paths inside the file (conda files, apptainer images that are not URLs) are relative to the file itself, so the file and its `envs/` directory can move together.
+- The file does not name another environments file.
+- Each `type` (`conda`, `apptainer`, `docker`, `envmodules`) may appear once per environment, and the only keys are `type` and `uri`.
+- The file holds only those two blocks. Descriptions stay in the file, beside the definitions; the benchmark YAML cannot add its own.
+- The benchmark hash covers the environment ids and their uris, not the path of the file: pointing an environment at another conda file changes the hash, as it would inline. It does not cover what the conda file contains, nor the metadata.
+- `ob run` keeps a copy of the benchmark YAML in the output directory, and `ob archive` stores one. Both have the environments written inline, so the copy loads without the file.
+- Errors in the file are reported with its name and line, e.g. `Error in shared/environments.yaml:2`.
+
+To see what a benchmark declares, which backends each environment has a recipe for, and which modules use it:
+
+```
+$ ob describe environments benchmark.yaml
+Software backend: conda
+
+ID      NAME    BACKENDS           USED BY  DESCRIPTION
+python  Python  apptainer, conda*  D1       Python 3.12 with numpy
+
+* active backend
+```
+
+An environment without a `*` has no recipe for the active backend.
+
+With a single environment, as here, modules can leave out `software_environment`; it defaults to that one. With `software_backend: host` you can leave out the reference and the whole `software_environments` block, since host runs ignore environments.
+
+### Move a benchmark to the 0.9.0 form
+
+A benchmark at `api_version: "0.9.0"` that still writes environments the old way loads, with a deprecation warning. To move it, turn each backend field into a `{type, uri}` entry and move `name` and `description` to `software_environments_metadata`:
+
+```yaml
+# before
+software_environments:
+  python:
+    description: "Python 3.12 with numpy"
+    conda: envs/python.yaml
+    envmodule: Python/3.12
+
+# after
+software_environments:
+  python:
+    - {type: conda, uri: envs/python.yaml}
+    - {type: envmodules, uri: Python/3.12}
+software_environments_metadata:
+  python: {description: "Python 3.12 with numpy"}
+```
+
+The type is `envmodules`, where the old field was `envmodule`. An environment used only under `software_backend: host` is an empty list, `host: []`. There is no type for `easyconfig`: drop that field. The old form hashes `name` and `description`, and the new one does not: the hash of the benchmark changes if an environment had either, and stays the same otherwise.
+
 ## Simplify benchmark YAMLs using branch names instead of commit names
 
 The `commit` field within a module stanza can accept branch names or git tags. Using commits or tags is recommended: a branch does not name a fixed version, so `ob run` refuses it unless you pass `--unpinned`.
