@@ -25,7 +25,7 @@ api_version: "0.8.0"
 | 0.6.0 | No change. | No change. | No change. |
 | 0.7.0 | `provides` / `requires` [labels](glossary.md#label); `gather:` stages; a stage may join inputs from divergent branches. | A gather module receives `--<id> p1 p2 …`. | Fan-in nodes write `lineage.json`. |
 | 0.8.0 | Stage and module ids are letters, digits and underscores; output `validators`; `metric_collectors` rejected; `group_by` groups by ancestor node; a grouped gather may declare `inputs`. | `--output id=PATH` per stage output; a gather module receives `--from-files <lineage.json>`. | Flat, one directory `stage.module[.params]` per node; `out/by-params/` view. |
-| 0.9.0 | A quoted `{a..b}` in a parameter value expands to a list ([how-to](howto.md#number-a-parameter-with-a-range)). | No change. | No change. |
+| 0.9.0 | A quoted `{a..b}` in a parameter value expands to a list ([how-to](howto.md#number-a-parameter-with-a-range)). A software environment is a list of `{type, uri}`, with names and descriptions in `software_environments_metadata`; `software_environments` may be the path of a file ([how-to](howto.md#keep-software-environments-in-a-separate-file)). | No change. | No change. |
 
 Template variables `{module.id}`, `{module.name}`, `{module.stage}` and
 `{params.KEY}` work at every api version.
@@ -40,6 +40,8 @@ Template variables `{module.id}`, `{module.name}`, `{module.stage}` and
 | Nested output layout | Plans below 0.8.0 warn at `ob run`; removed at 0.10.0. | `api_version: "0.8.0"`. |
 | `--output_dir` and `--name` module flags | Still passed; dropped at 0.10.0. | `--output id=PATH`. |
 | Module `config.cfg` (`SCRIPT=`) | Removed. | `entrypoints:` in `omnibenchmark.yaml`. |
+| `software_environments` as a mapping of fields (`conda:`, `apptainer:`, `description:`) | Warns from 0.9.0. | A list of `{type, uri}` ([how-to](howto.md#move-a-benchmark-to-the-090-form)). |
+| `easyconfig` in a software environment | Ignored; no type for it in the 0.9.0 form. | Nothing: the easybuild backend is gone. |
 | `benchmark_yaml_spec` | Deprecated. | `api_version`. |
 | `inputs: [{entries: [...]}]` | Deprecated. | `inputs: [id, ...]`. |
 | `parameters: [{values: [...]}]` | Deprecated. | `parameters: [{key: value}]`. |

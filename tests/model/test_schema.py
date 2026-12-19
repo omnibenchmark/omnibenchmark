@@ -263,6 +263,11 @@ GATED = {
         "    repository: {url: https://example.org/m, commit: abc}\n",
         "0.8.0",
     ),
+    "software_environments_metadata": (
+        "id: t\n",
+        "id: t\nsoftware_environments_metadata: {env: {name: n}}\n",
+        "0.8.0",
+    ),
 }
 
 
