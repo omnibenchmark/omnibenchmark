@@ -362,6 +362,16 @@ def _run_benchmark(
     out_dir = out_dir if out_dir else "out"
     out_dir_path = Path(out_dir)
 
+    # The rules pass absolute paths below it to modules unquoted.
+    out_dir_abs = str(out_dir_path.resolve())
+    if any(c.isspace() for c in out_dir_abs):
+        log_error_and_quit(
+            logger,
+            f"The output directory's path may not contain spaces: '{out_dir_abs}'. "
+            "Choose another with --out-dir.",
+        )
+        return
+
     # --telemetry-output implies --telemetry.
     telemetry = telemetry or bool(telemetry_output)
 
