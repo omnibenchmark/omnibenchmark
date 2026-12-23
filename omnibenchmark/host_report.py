@@ -156,7 +156,7 @@ def _memory_kind(sections: dict, virtual: bool) -> dict:
     ]
     if types:
         out = {
-            "type": "+".join(sorted(types)),
+            "type": "+".join(sorted(str(x) for x in types)),
             "speed_mts": min(speeds, default=None),  # the slowest DIMM sets the pace
             "source": "dmi",
             "confidence": "high",
@@ -276,11 +276,11 @@ def parse_storage(text: str) -> dict:
     kinds = {
         "nvme"
         if d.startswith("nvme")
-        else {"0": "ssd", "1": "hdd"}.get(rotational.get(d))
+        else {"0": "ssd", "1": "hdd"}.get(rotational.get(d, ""), "")
         for d in leaves
     }
     chain = f"{fstype} on {source}, disks {' '.join(leaves)}"
-    if None in kinds:
+    if "" in kinds:
         return verdict("unknown", None, f"{chain}: no rotational flag")
     if len(kinds) > 1:
         return verdict("mixed", "medium", f"{chain}: {' and '.join(sorted(kinds))}")
