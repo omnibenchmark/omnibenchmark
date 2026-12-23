@@ -16,6 +16,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from omnibenchmark.host_report import (
+    host_cpu_class,
+    host_fingerprint,
+    store_fingerprint,
+)
+
 
 def write_run_manifest(
     output_dir: Path,
@@ -45,7 +51,9 @@ def write_run_manifest(
       os            – full OS release string (e.g. "Linux 6.x #1 SMP …")
       kernel        – kernel release (uname -r equivalent)
       cpu_count     – logical CPU count visible to the process
-      cpu_model     – CPU model string where available (Linux /proc/cpuinfo)
+      cpu_model     – CPU model string where available
+      host          – id of the launch host's fingerprint in .metadata/hosts/
+      host_cpu_class    – {id, fields}: the compared part of that fingerprint
       memory_total_mb  – total physical RAM in MiB (where available)
       python_version   – Python version string (e.g. "3.11.8")
       python_executable – path to the Python interpreter used to run the program
@@ -73,28 +81,10 @@ def write_run_manifest(
         # silently leave cpu_count as None rather than failing the run.
         pass
 
-    cpu_model = None
-    try:
-        if sys.platform.startswith("linux"):
-            with open("/proc/cpuinfo") as fh:
-                for line in fh:
-                    if line.startswith("model name"):
-                        cpu_model = line.split(":", 1)[1].strip()
-                        break
-        elif sys.platform == "darwin":
-            import subprocess
-
-            result = subprocess.run(
-                ["sysctl", "-n", "machdep.cpu.brand_string"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
-            if result.returncode == 0:
-                cpu_model = result.stdout.strip() or None
-    except Exception as exc:
-        # Best-effort CPU model detection; on failure, leave cpu_model as None.
-        print(f"Warning: failed to detect CPU model: {exc!r}", file=sys.stderr)
+    # The fingerprint of the launch host (design 018); a node's own host is in
+    # its `.host`. cpu_model stays here for readers of earlier manifests.
+    fingerprint = host_fingerprint()
+    cpu_model = (fingerprint or {}).get("cpu", {}).get("model")
 
     memory_total_mb = None
     try:
@@ -176,6 +166,9 @@ def write_run_manifest(
         "python_executable": sys.executable,
         "gpu_devices": gpu_devices,
     }
+    if fingerprint is not None:
+        manifest["host"] = store_fingerprint(output_dir, fingerprint)
+        manifest["host_cpu_class"] = host_cpu_class(fingerprint)
     if benchmark is not None:
         manifest["benchmark"] = benchmark
 
