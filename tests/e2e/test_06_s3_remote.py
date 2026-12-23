@@ -485,6 +485,17 @@ def s3_workflow(s3_environment, s3_config_path, s3_api_version, tmp_path_factory
     )
 
 
+@pytest.fixture(scope="module")
+def s3_version_1(s3_workflow):
+    """Create version 1.0 once. A fixture, not a test: the tests that need the
+    version must not depend on which of them runs first, or on which worker."""
+    with OmniCLISetup() as omni:
+        return omni.call(
+            ["remote", "version", "create", str(s3_workflow.config_path)],
+            cwd=str(s3_workflow.tmp_path),
+        )
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -579,18 +590,9 @@ def test_s3_file_content_and_checksums(s3_workflow, s3_environment):
 
 @pytest.mark.e2e_s3
 @pytest.mark.timeout(60)
-def test_s3_version_create_and_list(s3_workflow, s3_environment):
+def test_s3_version_create_and_list(s3_workflow, s3_environment, s3_version_1):
     """Version 1.0 is created, appears in the version list, and tags the results."""
-    with OmniCLISetup() as omni:
-        result = omni.call(
-            [
-                "remote",
-                "version",
-                "create",
-                str(s3_workflow.config_path),
-            ],
-            cwd=str(s3_workflow.tmp_path),
-        )
+    result = s3_version_1
     assert (
         result.returncode == 0
     ), f"version create failed\nSTDOUT: {result.stdout}\nSTDERR: {result.stderr}"
@@ -615,9 +617,11 @@ def test_s3_version_create_and_list(s3_workflow, s3_environment):
 
 @pytest.mark.e2e_s3
 @pytest.mark.timeout(300)
-def test_s3_benchmark_modification_and_version_2(s3_workflow):
+def test_s3_benchmark_modification_and_version_2(s3_workflow, s3_version_1):
     """Adding method M3, re-running, and creating version 2.0 all succeed."""
     import yaml
+
+    assert s3_version_1.returncode == 0, s3_version_1.stderr
 
     # Work on a separate copy so other tests are unaffected
     v2_config = s3_workflow.tmp_path / "06_s3_remote_v2.yaml"
