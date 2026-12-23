@@ -11,6 +11,7 @@ from omnibenchmark.archive.components import prepare_archive_software
 from omnibenchmark.backend._snakemake_podman import PodmanSnakemakeGenerator
 from omnibenchmark.backend.snakemake import SnakemakeGenerator, snakemake_bin
 from omnibenchmark.backend.validators import _resolve_env_directive
+from omnibenchmark.core import failures
 from omnibenchmark.model import Benchmark
 from omnibenchmark.model.benchmark import APIVersion, Resources, SoftwareBackendEnum
 from omnibenchmark.model.resolved import (
@@ -108,10 +109,14 @@ def test_host_rules_have_no_podman_and_export_ob_cores_from_0_8():
     assert "OB_CORES" not in old
 
 
-# Stands in for podman: checks nothing, runs the command after the image from
-# --workdir, and records its own arguments.
+# Stands in for podman. `run` checks nothing, runs the command after the image
+# from --workdir, and records its own arguments.
 FAKE_PODMAN = """\
 #!/usr/bin/env bash
+case $1 in
+    inspect) echo "${PODMAN_OOM:-false}"; exit;;
+    rm) echo "${@: -1}" > "$PODMAN_ARGS.removed"; exit;;
+esac
 printf '%s\\n' "$@" > "$PODMAN_ARGS"
 [ -z "${PODMAN_RC:-}" ] || { echo "Error: no such image" >&2; exit "$PODMAN_RC"; }
 while [ "$1" != myorg/img:1.0 ]; do
@@ -174,6 +179,16 @@ def test_podman_exit_125_under_a_timeout_is_a_failure(tmp_path, monkeypatch):
     assert args[args.index("--timeout") + 1] == "90"
     failure = (tmp_path / "out/stage1.mod1/failure.json").read_text()
     assert "no such image" in failure
+
+
+@pytest.mark.parametrize("oom, kind", [("true", "oom_killed"), ("false", "crashed")])
+def test_oom_is_what_podman_says_not_the_exit_code(tmp_path, monkeypatch, oom, kind):
+    # 137 without the flag is some other KILL.
+    proc, args = _run(tmp_path, monkeypatch, _node(), PODMAN_RC="137", PODMAN_OOM=oom)
+    assert proc.returncode != 0
+    assert failures.load(Path("stage1.mod1"), tmp_path / "out").kind == kind
+    name = args[args.index("--name") + 1]
+    assert (tmp_path / "args.removed").read_text().strip() == name
 
 
 def test_module_dir_outside_the_mount_fails_the_rule(tmp_path, monkeypatch):

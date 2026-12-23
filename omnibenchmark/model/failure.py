@@ -14,6 +14,7 @@ FAILURE_FILE = "failure.json"
 class FailureKind(str, Enum):
     FAILED_TO_START = "failed_to_start"  # entrypoint, interpreter or package missing
     CRASHED = "crashed"  # ran and exited non-zero, or was killed
+    OOM_KILLED = "oom_killed"  # over its memory limit; known only under podman
     TIMED_OUT = "timed_out"  # killed by ob at the timeout
     MISSING_OUTPUT = "missing_output"  # exit 0, a declared output not written
     UPSTREAM = "upstream"  # not run: an input comes from a failed node

@@ -981,6 +981,8 @@ stages:
   result from `OB_CORES`.
 - A stage with `gpu` sees all NVIDIA GPUs, through CDI (`nvidia.com/gpu=all`);
   the number is not enforced. `CUDA_VISIBLE_DEVICES` is passed on.
+- A module that fails after reaching `mem_mb` is recorded as `oom_killed`
+  (api 0.8.0), so `ob run --retry-failed oom_killed` reruns those alone.
 - Only the output directory is mounted. A module cannot read files next to
   the plan.
 - `performance.txt` measures the `podman` client, not the processes in the

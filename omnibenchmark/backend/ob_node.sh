@@ -4,7 +4,8 @@
 # this runs inside the module's environment, which may have no Python.
 #
 # Set by the rule: OB_NODE (node dir), OB_UPSTREAM (producer dirs), OB_OUTPUTS
-# (absolute output paths), OB_MANIFEST (a gather's lineage.json), LOG_FILE.
+# (absolute output paths), OB_MANIFEST (a gather's lineage.json), LOG_FILE,
+# OB_CONTAINER (podman backend: the name of the container CMD starts).
 # Set by `ob run`: OB_TIMEOUT (seconds, 0 = none), OB_CONTINUE_ON_ERROR (1 = -k).
 OB_OUT=$PWD
 
@@ -78,6 +79,13 @@ _ob_timeout() {
     return $rc
 }
 
+# Whether the kernel killed anything in the container for memory. Its exit code
+# does not say: 137 is any KILL, and a module whose worker died may exit 1.
+_ob_oom() {
+    [ -n "${OB_CONTAINER:-}" ] &&
+        [ "$(podman inspect -f '{{.State.OOMKilled}}' "$OB_CONTAINER" 2> /dev/null)" = true ]
+}
+
 ob_run() {
     local d rc stopped="" up="" t=${OB_TIMEOUT:-0} err fifo teepid msg cmd=("$@")
     rm -f "$OB_OUT/$OB_NODE/failure.json"
@@ -121,6 +129,8 @@ ob_run() {
         exit 130
     elif [ "$t" -gt 0 ] && [ "$rc" = 124 ]; then
         _ob_fail timed_out "$rc" "timed out after $t s"
+    elif [ "$rc" != 0 ] && _ob_oom; then
+        _ob_fail oom_killed "$rc" "out of memory: reached the memory limit"
     elif [ "$rc" = 126 ]; then
         _ob_fail failed_to_start "$rc" "entrypoint not executable"
     elif [ "$rc" = 127 ]; then

@@ -58,6 +58,11 @@ class PodmanSnakemakeGenerator(SnakemakeGenerator):
             "HOST_CORES=$(getconf _NPROCESSORS_ONLN)",
             "export OB_CORES=$(( {resources.cores} < HOST_CORES"
             " ? {resources.cores} : HOST_CORES ))",
+            # Not `run --rm`: the node wrapper asks a failed container whether
+            # it ran out of memory. The trap also removes one that outlives a
+            # timeout or Ctrl-C.
+            "OB_CONTAINER=ob-$$-$RANDOM",
+            "trap 'podman rm -f -t 0 \"$OB_CONTAINER\" > /dev/null 2>&1 || true' EXIT",
         ]
 
     def _command_prefix(self, node: ResolvedNode) -> str:
@@ -71,9 +76,9 @@ class PodmanSnakemakeGenerator(SnakemakeGenerator):
             gpu = " --device nvidia.com/gpu=all -e CUDA_VISIBLE_DEVICES"
         return (
             # --init: a module that is PID 1 ignores the TERM of a timeout.
-            "podman run --rm --init --pull=missing"
+            'podman run --name "$OB_CONTAINER" --init --pull=missing'
             ' --cpus "$OB_CORES" --memory {resources.mem_mb}m'
-            # Backstop: the timeout's KILL reaches podman, not the container.
+            # Backstop, should the rule be killed before its trap runs.
             " --timeout $(( ${{OB_TIMEOUT:-0}} > 0 ? OB_TIMEOUT + 30 : 0 ))"
             ' --volume "$MOUNT_ROOT:$MOUNT_ROOT" --workdir "$PWD"'
             f" -e OB_CORES -e OMP_NUM_THREADS{gpu}"
