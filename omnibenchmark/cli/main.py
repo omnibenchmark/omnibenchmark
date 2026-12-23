@@ -10,6 +10,7 @@ from omnibenchmark.cli.config import config
 from omnibenchmark.cli.create import create
 from omnibenchmark.cli.dashboard import dashboard
 from omnibenchmark.cli.describe import describe
+from omnibenchmark.cli.host import host
 from omnibenchmark.cli.formatting import show_plan_warnings
 from omnibenchmark.cli.remote import remote
 from omnibenchmark.cli.run import run
@@ -84,6 +85,7 @@ cli.add_command(schema)
 cli.add_command(add_debug_option(validate))
 cli.add_command(archive)
 cli.add_command(dashboard)
+cli.add_command(host)
 
 add_debug_option(cli)
 

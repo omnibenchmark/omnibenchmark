@@ -338,7 +338,7 @@ def run_id(self) -> str:
 
 **Current mitigation**: users are expected to ensure that all executor nodes belong to comparable environments (e.g. a homogeneous cluster partition).  The manifest documents the launch environment as a proxy for the execution environment.
 
-**Proposed future extension**: each worker node could write a supplementary `worker-<hostname>.json` into `.metadata/workers/` and the main manifest could aggregate them as delta updates after the run completes.  This would require a Snakemake rule wrapper or a post-run hook — out of scope for this iteration.
+**Superseded by design 018**: every rule now leaves a record of the host that ran it in its node directory (`.host`, pointing into `.metadata/hosts/`). The earlier sketch: each worker node could write a supplementary `worker-<hostname>.json` into `.metadata/workers/` and the main manifest could aggregate them as delta updates after the run completes.  This would require a Snakemake rule wrapper or a post-run hook — out of scope for this iteration.
 
 ### 6.2 Timestamp reflects orchestrator wall clock
 

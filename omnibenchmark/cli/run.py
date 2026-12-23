@@ -50,6 +50,13 @@ from omnibenchmark.core import populate_git_cache
 from omnibenchmark.model import SoftwareBackendEnum
 from omnibenchmark.model.benchmark import APIVersion
 from omnibenchmark.core import failures
+from omnibenchmark.host_report import (
+    collect_witnesses,
+    host_change,
+    node_dirs,
+    read_fingerprint,
+)
+from omnibenchmark.model.resolved import node_directory
 from omnibenchmark.model.failure import FailureKind
 from omnibenchmark.model.validation import BenchmarkParseError, ValidationError
 
@@ -468,6 +475,14 @@ def _run_benchmark(
             run_id=telemetry_emitter.trace_id if telemetry_emitter else None,
             benchmark=benchmark_record(b.model),
         )
+        # Design 018: a host of another class than the one that computed what
+        # is already here. A warning until the class's field list is settled.
+        dirs = node_dirs(out_dir_path, map(node_directory, resolved_nodes or []))
+        collect_witnesses(out_dir_path, dirs)  # left by a run that was killed
+        here = read_fingerprint(out_dir_path, manifest.get("host", ""))
+        changed = here and host_change(out_dir_path, dirs, here)
+        if changed:
+            logger.warning(changed)
         save_metadata(
             benchmark_yaml_path=benchmark_path_abs,
             output_dir=out_dir_path,
@@ -1133,6 +1148,9 @@ def _run_snakemake(
                 summary_console.print()
                 summary_console.print(f"[dim]See full log: {log_file}[/dim]")
 
+        collect_witnesses(
+            out_dir, node_dirs(out_dir, map(node_directory, resolved_nodes or []))
+        )
         failed = failures.collect(out_dir, resolved_nodes or [])
         if failed:
             click.echo(failures.summary(failed, len(resolved_nodes or [])), err=True)

@@ -38,6 +38,7 @@ from omnibenchmark.core._paths import (
     sanitize_rule_name,
     truncate_filename,
 )
+from omnibenchmark.host_report import witness_shell_line
 from omnibenchmark.model.benchmark import APIVersion
 from omnibenchmark.core._lineage import iter_ancestors, join_hash
 from omnibenchmark.model.benchmark import SoftwareBackendEnum
@@ -946,6 +947,7 @@ class SnakemakeGenerator:
             "mkdir -p {params.output_dir} $(dirname {log})",
             "OUTPUT_DIR=$(cd {params.output_dir} && pwd)",
         ]
+        lines.append(witness_shell_line())
         # An input carrying a wildcard the outputs lack is a list (`over`,
         # 013 §3.3): one absolute path per captured value, into a bash array.
         out_wild = {w for p in node.outputs.values() for w in path_wildcards(p)}
@@ -1122,6 +1124,7 @@ class SnakemakeGenerator:
             "MODULE_DIR=$(cd {params.module_dir} && pwd)",
             "OUTPUT_DIR=$(cd {params.output_dir} && pwd)",
         ]
+        lines.append(witness_shell_line())
 
         # A gather cuts the chain, so its members exist nowhere in the path
         # (pre-0.8.0: echoed here; 0.8.0: the manifest rule writes it).
