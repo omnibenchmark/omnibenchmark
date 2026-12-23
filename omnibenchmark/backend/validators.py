@@ -34,6 +34,8 @@ def _resolve_env_directive(model, out_dir: Path, benchmark_dir: Path, env_id: st
     from omnibenchmark.backend.resolver import ModuleResolver
 
     backend = model.get_software_backend()
+    if backend == SoftwareBackendEnum.podman:
+        raise ValueError("validators cannot run in an env under the podman backend")
     if backend not in BACKEND_FLAGS:
         return "", None
     resolver = ModuleResolver(

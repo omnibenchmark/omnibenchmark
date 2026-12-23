@@ -4,7 +4,8 @@
 # this runs inside the module's environment, which may have no Python.
 #
 # Set by the rule: OB_NODE (node dir), OB_UPSTREAM (producer dirs), OB_OUTPUTS
-# (absolute output paths), OB_MANIFEST (a gather's lineage.json), LOG_FILE.
+# (absolute output paths), OB_MANIFEST (a gather's lineage.json), LOG_FILE,
+# OB_CONTAINER (podman backend: the name of the container CMD starts).
 # Set by `ob run`: OB_TIMEOUT (seconds, 0 = none), OB_CONTINUE_ON_ERROR (1 = -k).
 OB_OUT=$PWD
 
@@ -36,11 +37,12 @@ _ob_fail() {
 }
 
 # _ob_timeout SECONDS CMD...: GNU `timeout -k 30`, which macOS lacks. Returns
-# 124 when the time ran out (KILL 30 s after TERM), 125 when interrupted,
-# else CMD's status. Runs in the rule's own shell, not a subshell: that shell
-# is the one Ctrl-C and Snakemake's terminate() signal.
+# 124 when the time ran out (KILL 30 s after TERM), else CMD's status. Sets
+# ob_run's `stopped` when interrupted; a status could be CMD's own, as podman's
+# 125 is. Runs in the rule's own shell, not a subshell: that shell is the one
+# Ctrl-C and Snakemake's terminate() signal.
 _ob_timeout() {
-    local t=$1 flag pid watcher rc stopped=""
+    local t=$1 flag pid watcher rc
     shift
     flag=$(mktemp)
     rm -f "$flag"
@@ -69,7 +71,7 @@ _ob_timeout() {
     trap - INT TERM HUP
     kill $watcher 2> /dev/null
     wait $watcher 2> /dev/null
-    [ -z "$stopped" ] || return 125
+    [ -z "$stopped" ] || return 130
     if [ -e "$flag" ]; then
         rm -f "$flag"
         return 124
@@ -77,8 +79,15 @@ _ob_timeout() {
     return $rc
 }
 
+# Whether the kernel killed anything in the container for memory. Its exit code
+# does not say: 137 is any KILL, and a module whose worker died may exit 1.
+_ob_oom() {
+    [ -n "${OB_CONTAINER:-}" ] &&
+        [ "$(podman inspect -f '{{.State.OOMKilled}}' "$OB_CONTAINER" 2> /dev/null)" = true ]
+}
+
 ob_run() {
-    local d rc up="" t=${OB_TIMEOUT:-0} err fifo teepid msg cmd=("$@")
+    local d rc stopped="" up="" t=${OB_TIMEOUT:-0} err fifo teepid msg cmd=("$@")
     rm -f "$OB_OUT/$OB_NODE/failure.json"
     for d in ${OB_UPSTREAM:-}; do
         [ -e "$OB_OUT/$d/failure.json" ] && up+=" $d"
@@ -115,11 +124,13 @@ ob_run() {
     [ -n "$msg" ] || msg=$(grep -v -e '^[[:space:]]*$' -e '^Execution halted' "$err" | tail -n1 || true)
     rm -f "$err"
 
-    if [ "$t" -gt 0 ] && [ "$rc" = 125 ]; then
+    if [ -n "$stopped" ]; then
         echo "ob: interrupted" >&2
         exit 130
     elif [ "$t" -gt 0 ] && [ "$rc" = 124 ]; then
         _ob_fail timed_out "$rc" "timed out after $t s"
+    elif [ "$rc" != 0 ] && _ob_oom; then
+        _ob_fail oom_killed "$rc" "out of memory: reached the memory limit"
     elif [ "$rc" = 126 ]; then
         _ob_fail failed_to_start "$rc" "entrypoint not executable"
     elif [ "$rc" = 127 ]; then

@@ -595,6 +595,9 @@ class SnakemakeGenerator:
         if cores:
             f.write(f"    threads: {cores}\n")
 
+    # Written when a node declares no mem_mb; None leaves it out.
+    _default_mem_mb: Optional[int] = None
+
     def _write_resources_directive(self, f: TextIO, node: ResolvedNode):
         """Write Snakemake resources: directive for a node.
 
@@ -607,9 +610,10 @@ class SnakemakeGenerator:
         cores = (r.cores if r is not None else None) or default_cores
         f.write(f"        cores={cores}")
 
+        mem_mb = (r.mem_mb if r is not None else None) or self._default_mem_mb
+        if mem_mb:
+            f.write(f",\n        mem_mb={mem_mb}")
         if r is not None:
-            if r.mem_mb:
-                f.write(f",\n        mem_mb={r.mem_mb}")
             if r.disk_mb:
                 f.write(f",\n        disk_mb={r.disk_mb}")
             if r.runtime:
@@ -907,6 +911,21 @@ class SnakemakeGenerator:
     def _source_lines(self) -> list:
         return ["source .ob_node.sh"] if self.api_version >= APIVersion.V0_8_0 else []
 
+    def _setup_lines(self, node: ResolvedNode) -> list:
+        """First lines of the shell block; backends override.
+
+        OB_CORES lets a module size its thread pools: the `cores` resource is
+        otherwise only a scheduling token. Not before 0.8.0, where a change of
+        rule text reruns existing trees.
+        """
+        if self.api_version < APIVersion.V0_8_0:
+            return []
+        return ["export OB_CORES={resources.cores}"]
+
+    def _command_prefix(self, node: ResolvedNode) -> str:
+        """What a backend puts before the module command, `podman run …`."""
+        return ""
+
     def _write_shell_lines(self, f: TextIO, lines: list) -> None:
         """Write a shell: block from a list of content lines.
 
@@ -938,7 +957,7 @@ class SnakemakeGenerator:
         - Writes parameters.json next to outputs
         - Uses pre-resolved shebang / interpreter info
         """
-        lines: list = self._source_lines()
+        lines: list = self._setup_lines(node) + self._source_lines()
 
         # Resolve output and log directories to absolute paths before cd-ing
         # into the module directory.
@@ -996,7 +1015,7 @@ class SnakemakeGenerator:
 
         # Build command with backslash-continuations between parts.
         # --name is always the current module's own ID (spec §3.5 Reserved Parameters)
-        run = self._ob_run(node, node.inputs)
+        run = self._ob_run(node, node.inputs) + self._command_prefix(node)
         cmd = [run + _invocation(node.module, "./{params.entrypoint}")]
 
         # Determine the value for --name parameter
@@ -1115,7 +1134,7 @@ class SnakemakeGenerator:
         group_keys = [k for k in (node.inputs or {}) if not _is_member_key(k)]
 
         # The log block comes first so path-resolution errors are captured too.
-        lines: list = self._source_lines()
+        lines: list = self._setup_lines(node) + self._source_lines()
         lines.append("mkdir -p {params.output_dir} $(dirname {log})")
         lines += self._log_lines()
         lines += [
@@ -1164,6 +1183,7 @@ class SnakemakeGenerator:
         # Build the multi-line command.  Continuation args are indented 4 extra
         # spaces relative to the entrypoint line so they visually align.
         run = self._ob_run(node, group_keys, manifest=bool(manifest))
+        run += self._command_prefix(node)
         run += _invocation(node.module, "$MODULE_DIR/{params.entrypoint}")
         lines.append(f"{run} \\\\")
 

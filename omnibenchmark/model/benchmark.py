@@ -431,6 +431,7 @@ class SoftwareBackendEnum(str, Enum):
     docker = "docker"
     envmodules = "envmodules"
     host = "host"
+    podman = "podman"
 
 
 class RepositoryType(str, Enum):
@@ -828,6 +829,7 @@ class SoftwareEnvironment(DescribableEntity):
             SoftwareBackendEnum.apptainer: self.apptainer,
             SoftwareBackendEnum.conda: self.conda,
             SoftwareBackendEnum.docker: self.docker,
+            SoftwareBackendEnum.podman: self.docker,
             SoftwareBackendEnum.envmodules: self.envmodule,
         }
         return [backend for backend, recipe in fields.items() if recipe]
@@ -2652,6 +2654,7 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
         elif self.software_backend in [
             SoftwareBackendEnum.conda,
             SoftwareBackendEnum.docker,
+            SoftwareBackendEnum.podman,
             SoftwareBackendEnum.apptainer,
         ]:
             # Get the environment path based on backend
@@ -2660,12 +2663,15 @@ class Benchmark(DescribableEntity, BenchmarkValidator):
             if self.software_backend == SoftwareBackendEnum.conda:
                 env_path = env.conda
                 field = "conda"
-            elif self.software_backend == SoftwareBackendEnum.docker:
+            elif self.software_backend in (
+                SoftwareBackendEnum.docker,
+                SoftwareBackendEnum.podman,
+            ):
                 # An image reference, not a file: nothing to look for on disk.
                 if not env.docker:
                     errors.append(
                         invalid(
-                            f"Software environment with id '{env.id}' does not have a valid backend definition for: '{self.software_backend.value}'."
+                            f"Software environment with id '{env.id}' does not have a valid backend definition for: '{self.software_backend.value}'. It needs a docker image."
                         )
                     )
                 return errors

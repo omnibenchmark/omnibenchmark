@@ -247,6 +247,28 @@ def test_run_benchmark_pydantic_error_exits(tmp_path):
 
 
 @pytest.mark.short
+@pytest.mark.parametrize("out_dir", ["my out", None], ids=["given", "from-cwd"])
+def test_run_benchmark_refuses_an_out_dir_with_spaces(tmp_path, monkeypatch, out_dir):
+    cwd = tmp_path if out_dir else tmp_path / "a b"
+    cwd.mkdir(exist_ok=True)
+    monkeypatch.chdir(cwd)
+    with patch("omnibenchmark.cli.run.logger") as mock_logger:
+        with pytest.raises(SystemExit) as exc:
+            _run_benchmark(
+                benchmark_path="plan.yaml",
+                cores=1,
+                dry=True,
+                continue_on_error=False,
+                out_dir=out_dir,
+                debug=False,
+                dirty=False,
+            )
+    assert exc.value.code == 1
+    assert "may not contain spaces" in mock_logger.error.call_args[0][0]
+    assert not list(cwd.iterdir())  # refused before anything is written
+
+
+@pytest.mark.short
 def test_run_benchmark_dry_host_exits_zero(tmp_path):
     with (
         patch("omnibenchmark.cli.run.BenchmarkExecution") as mock_be,

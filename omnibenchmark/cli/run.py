@@ -29,6 +29,7 @@ from omnibenchmark.backend.snakemake import (
     snakemake_bin,
     with_container_binds,
 )
+from omnibenchmark.backend._snakemake_podman import PodmanSnakemakeGenerator
 from omnibenchmark.core import BenchmarkExecution
 from omnibenchmark.core._paths import (
     truncate_filename,
@@ -360,6 +361,16 @@ def _run_benchmark(
 
     out_dir = out_dir if out_dir else "out"
     out_dir_path = Path(out_dir)
+
+    # The rules pass absolute paths below it to modules unquoted.
+    out_dir_abs = str(out_dir_path.resolve())
+    if any(c.isspace() for c in out_dir_abs):
+        log_error_and_quit(
+            logger,
+            f"The output directory's path may not contain spaces: '{out_dir_abs}'. "
+            "Choose another with --out-dir.",
+        )
+        return
 
     # --telemetry-output implies --telemetry.
     telemetry = telemetry or bool(telemetry_output)
@@ -1591,7 +1602,10 @@ def _generate_explicit_snakefile(
     # Generate Snakefile
     snakefile_path = out_dir / "Snakefile"
 
-    generator = SnakemakeGenerator(
+    generator_cls = SnakemakeGenerator
+    if benchmark.model.get_software_backend() == SoftwareBackendEnum.podman:
+        generator_cls = PodmanSnakemakeGenerator
+    generator = generator_cls(
         benchmark_name=benchmark.model.get_name(),
         benchmark_version=benchmark.model.get_version(),
         benchmark_author=benchmark.model.get_author(),

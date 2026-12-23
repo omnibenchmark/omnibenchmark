@@ -82,6 +82,7 @@ that file.
 class FailureKind(str, Enum):
     FAILED_TO_START = "failed_to_start"  # entrypoint, interpreter or package missing
     CRASHED = "crashed"                  # ran and exited non-zero, or was killed
+    OOM_KILLED = "oom_killed"            # over its memory limit; known only under podman
     TIMED_OUT = "timed_out"              # killed by ob at the timeout
     MISSING_OUTPUT = "missing_output"    # exit 0, a declared output not written
     UPSTREAM = "upstream"                # not run: an input comes from a failed node
@@ -122,6 +123,7 @@ The wrapper decides, in this order:
 | an input's producer has a `failure.json` | `upstream` | null | `input from a failed node` |
 | a gather whose manifest has no member left | `upstream` | null | `every member failed` |
 | timeout set and exit 124 | `timed_out` | as returned | `timed out after N s` |
+| non-zero exit and podman reports the container `OOMKilled` | `oom_killed` | as returned | `out of memory: reached the memory limit` |
 | exit 126 / 127 | `failed_to_start` | 126 / 127 | `entrypoint not executable`, `entrypoint or interpreter not found` |
 | non-zero exit and stderr matches a start pattern | `failed_to_start` | as returned | the matching line |
 | exit above 128 | `crashed` | as returned | `killed by signal N`, `(out of memory?)` for 9 |
