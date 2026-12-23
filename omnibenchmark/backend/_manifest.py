@@ -16,7 +16,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from omnibenchmark.host_report import host_class, host_fingerprint, store_fingerprint
+from omnibenchmark.host_report import (
+    host_cpu_class,
+    host_fingerprint,
+    store_fingerprint,
+)
 
 
 def write_run_manifest(
@@ -49,7 +53,7 @@ def write_run_manifest(
       cpu_count     – logical CPU count visible to the process
       cpu_model     – CPU model string where available
       host          – id of the launch host's fingerprint in .metadata/hosts/
-      host_class    – {id, fields}: the compared part of that fingerprint
+      host_cpu_class    – {id, fields}: the compared part of that fingerprint
       memory_total_mb  – total physical RAM in MiB (where available)
       python_version   – Python version string (e.g. "3.11.8")
       python_executable – path to the Python interpreter used to run the program
@@ -164,7 +168,7 @@ def write_run_manifest(
     }
     if fingerprint is not None:
         manifest["host"] = store_fingerprint(output_dir, fingerprint)
-        manifest["host_class"] = host_class(fingerprint)
+        manifest["host_cpu_class"] = host_cpu_class(fingerprint)
     if benchmark is not None:
         manifest["benchmark"] = benchmark
 

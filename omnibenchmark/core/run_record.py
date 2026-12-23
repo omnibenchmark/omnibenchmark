@@ -108,7 +108,7 @@ def write_run_record(
         "trace": trace,
         # Where `ob run` was launched; each node's own host is in its `.host`.
         "host": manifest.get("host"),
-        "host_class": manifest.get("host_class"),
+        "host_cpu_class": manifest.get("host_cpu_class"),
     }
     with open(md / RUNLOG, "a") as fh:
         fh.write(json.dumps(line) + "\n")

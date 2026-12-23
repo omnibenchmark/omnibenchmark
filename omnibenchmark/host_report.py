@@ -6,7 +6,7 @@ a JSON struct stored once per distinct host in `out/.metadata/hosts/<id>.json`;
 each node directory holds the id in `.host`. The launch host is read through
 the same shell and the same parser.
 
-A *host class* is the part of a fingerprint that is compared between hosts.
+A *host CPU class* is the part of a fingerprint that is compared between hosts.
 Its field list is provisional: fingerprints keep every field as read, so the
 class of an old run can be recomputed when the list changes.
 
@@ -15,6 +15,7 @@ Stdlib only.
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -26,6 +27,13 @@ HOST_FILE = ".host"
 WITNESS_FILE = ".host.raw"
 
 _CACHE = "/sys/devices/system/cpu/cpu0/cache/index*"
+_FREQ = "/sys/devices/system/cpu"
+
+# Filesystems served over a network (matched as a prefix, so nfs4 and fuse.sshfs variants too).
+_NETWORK_FS = (
+    "nfs lustre gpfs beegfs cifs smb ceph glusterfs fuse.glusterfs fuse.sshfs "
+    "fuse.ceph 9p afs panfs pvfs2 orangefs wekafs"
+).split()
 
 # One line of POSIX shell without braces (Snakemake formats rule shell blocks).
 # Every command may fail: a section is then empty.
@@ -36,8 +44,32 @@ WITNESS_COMMANDS = (
     "echo '## os-release'; cat /etc/os-release; "
     "echo '## libc'; getconf GNU_LIBC_VERSION; "
     "echo '## gpu'; cat /proc/driver/nvidia/gpus/*/information; "
+    "echo '## meminfo'; grep MemTotal /proc/meminfo; "
+    # The memory limit of the job: cgroup v2 keeps it on any ancestor, so walk up.
+    "echo '## cgroup'; p=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup); "
+    'while test "$p" != /; do cat "$p/memory.max"; '
+    'test "$p" = /sys/fs/cgroup && break; p=$(dirname "$p"); done; '
+    "grep hierarchical_memory_limit /sys/fs/cgroup/memory"
+    "$(sed -n 's/^[0-9]*:memory://p' /proc/self/cgroup)/memory.stat; "  # cgroup v1
+    "echo '## slurm'; env | grep -E "
+    "'^SLURM_(JOB_ID|JOB_PARTITION|MEM_PER_NODE|MEM_PER_CPU|CPUS_ON_NODE)='; "
+    f"echo '## cpufreq'; grep . {_FREQ}/cpu0/cpufreq/cpuinfo_max_freq "
+    f"{_FREQ}/cpu0/cpufreq/scaling_governor {_FREQ}/cpu0/cpufreq/scaling_driver "
+    f"{_FREQ}/cpufreq/boost {_FREQ}/intel_pstate/no_turbo; "
+    # DIMM type and speed, from the firmware tables systemd copies into the
+    # udev database (readable without root), and from EDAC on ECC machines.
+    "echo '## dmi'; grep -E "
+    "'^E:MEMORY_DEVICE_[0-9]+_(TYPE|SIZE|SPEED_MTS|CONFIGURED_SPEED_MTS)=' "
+    "'/run/udev/data/+dmi:id'; "
+    "echo '## edac'; cat /sys/devices/system/edac/mc/mc*/dimm*/dimm_mem_type; "
+    # The device under the out dir: its mount, then the chain of block devices.
+    "echo '## outdir'; (cd \"$OUTPUT_DIR\" && pwd -P); "
+    "echo '## mountinfo'; cat /proc/self/mountinfo; "
+    "echo '## blockdev'; ls -l /sys/dev/block/; "
+    "echo '## rotational'; grep . /sys/block/*/queue/rotational; "
+    "echo '## slaves'; ls -d /sys/block/*/slaves/*; "
     "echo '## sysctl'; test \"$(uname -s)\" = Darwin && sysctl machdep.cpu.brand_string "
-    "hw.optional hw.l1dcachesize hw.l1icachesize hw.l2cachesize hw.l3cachesize"
+    "hw.optional hw.memsize hw.l1dcachesize hw.l1icachesize hw.l2cachesize hw.l3cachesize"
 )
 
 # x86-64 psABI levels, as /proc/cpuinfo spells them (sse3 is "pni", lzcnt is "abm").
@@ -62,9 +94,10 @@ _VOLATILE = {
     "initial apicid",
 }
 
-# What a host class compares. Left out on purpose: CPU model, hostname, kernel,
-# cache sizes, and libc and OS (inside a container they describe the image).
-CLASS_FIELDS = ("arch", "x86_64_level", "vector_flags", "gpu")
+# What a host CPU class compares. The GPU is recorded and not compared: other
+# hardware classes can be derived from the fingerprints later. Left out on purpose: CPU model, hostname, kernel,
+# memory, cache sizes, and libc and OS (inside a container they describe the image).
+CLASS_FIELDS = ("arch", "x86_64_level", "vector_flags")
 
 
 def witness_shell_line() -> str:
@@ -80,8 +113,7 @@ def _key_values(lines: Iterable[str], sep: str = ":") -> dict:
     return out
 
 
-def parse_witness(text: str) -> Optional[dict]:
-    """The fingerprint a witness describes, or None if it does not name a system."""
+def _sections(text: str) -> dict:
     sections: dict = {}
     name = None
     for line in text.splitlines():
@@ -90,6 +122,185 @@ def parse_witness(text: str) -> Optional[dict]:
             sections[name] = []
         elif name:
             sections[name].append(line)
+    return sections
+
+
+def parse_allocation(text: str) -> dict:
+    """What the job was given on its host, which is not a property of the host:
+    the cgroup memory limit in bytes (None without one) and Slurm's variables."""
+    sections = _sections(text)
+    words = (line.split()[-1] for line in sections.get("cgroup", []) if line.strip())
+    # cgroup v1 spells "no limit" as a number near 2**63.
+    limits = [int(w) for w in words if w.isdigit() and int(w) < 2**60]
+    return {
+        "memory_limit_bytes": min(limits, default=None),
+        "slurm": _key_values(sections.get("slurm", []), sep="="),
+    }
+
+
+def _memory_kind(sections: dict, virtual: bool) -> dict:
+    """{"type", "speed_mts", "source", "confidence", "why"} of the installed DIMMs."""
+    dmi = _key_values((x[2:] for x in sections.get("dmi", [])), sep="=")
+    slots = {k.split("_")[2] for k in dmi}
+    # An empty slot has no size, or a type of "Unknown".
+    used = [s for s in slots if dmi.get(f"MEMORY_DEVICE_{s}_SIZE", "0") != "0"]
+    types = {dmi.get(f"MEMORY_DEVICE_{s}_TYPE") for s in used} - {None, "Unknown"}
+    speeds = [
+        int(v)
+        for s in used
+        for v in [
+            dmi.get(f"MEMORY_DEVICE_{s}_CONFIGURED_SPEED_MTS")
+            or dmi.get(f"MEMORY_DEVICE_{s}_SPEED_MTS", "")
+        ]
+        if v.isdigit()
+    ]
+    if types:
+        out = {
+            "type": "+".join(sorted(types)),
+            "speed_mts": min(speeds, default=None),  # the slowest DIMM sets the pace
+            "source": "dmi",
+            "confidence": "high",
+            "why": f"firmware tables, {len(used)} DIMM(s)",
+        }
+    else:
+        # EDAC says e.g. "Registered-DDR4": the type, never the speed.
+        edac = {x.strip().split("-")[-1] for x in sections.get("edac", []) if x.strip()}
+        if not edac:
+            return {
+                "type": None,
+                "speed_mts": None,
+                "source": None,
+                "confidence": None,
+                "why": "no DMI data in the udev database and no EDAC",
+            }
+        out = {
+            "type": "+".join(sorted(edac)),
+            "speed_mts": None,
+            "source": "edac",
+            "confidence": "high",
+            "why": "EDAC memory controller",
+        }
+    if virtual:
+        out["confidence"] = "low"
+        out["why"] += "; virtual machine, the hypervisor chose what to report"
+    return out
+
+
+def parse_storage(text: str) -> dict:
+    """What the out dir is stored on: {"path", "mount", "fstype", "source",
+    "devices", "kind", "confidence", "why"}.
+
+    kind: network | memory | nvme | ssd | hdd | mixed | unknown. The mount says
+    whether it is a network or memory filesystem; for a block device the chain
+    of device-mapper and RAID layers is followed down to the disks, whose
+    `rotational` flag tells ssd from hdd.
+    """
+    sections = _sections(text)
+    path = " ".join(sections.get("outdir", [])).strip()
+    out = {
+        "path": path or None,
+        "mount": None,
+        "fstype": None,
+        "source": None,
+        "devices": [],
+        "kind": "unknown",
+        "confidence": None,
+        "why": "no mount found for the out dir",
+    }
+    mount = None
+    for line in sections.get("mountinfo", []):
+        left, _, right = line.partition(" - ")
+        fields, tail = left.split(), right.split()
+        if len(fields) < 5 or len(tail) < 2 or not path:
+            continue
+        point = fields[4].replace("\\040", " ")
+        inside = path == point or path.startswith(point.rstrip("/") + "/")
+        # The longest mount point wins; of two on one point, the later one.
+        if inside and (mount is None or len(point) >= len(mount[0])):
+            mount = (point, fields[2], tail[0], tail[1])
+    if mount is None:
+        return out
+    point, devno, fstype, source = mount
+    out.update(mount=point, fstype=fstype, source=source)
+
+    def verdict(kind, confidence, why):
+        return {**out, "kind": kind, "confidence": confidence, "why": why}
+
+    if any(fstype.startswith(n) for n in _NETWORK_FS):
+        return verdict("network", "high", f"filesystem type {fstype}")
+    if fstype in ("tmpfs", "ramfs"):
+        return verdict("memory", "high", f"filesystem type {fstype}")
+
+    # name -> the sysfs path of every block device, e.g. .../nvme0n1/nvme0n1p2
+    sysfs = {}
+    by_number = {}
+    for line in sections.get("blockdev", []):
+        left, arrow, target = line.partition(" -> ")
+        if arrow:
+            sysfs[target.rsplit("/", 1)[-1]] = target.strip()
+            by_number[left.split()[-1]] = target.rsplit("/", 1)[-1].strip()
+    rotational = {
+        p.split("/")[3]: v
+        for p, v in _key_values(sections.get("rotational", [])).items()
+    }
+    slaves: dict = {}
+    for line in sections.get("slaves", []):
+        parts = line.strip().split("/")  # /sys/block/<dev>/slaves/<slave>
+        if len(parts) == 6:
+            slaves.setdefault(parts[3], []).append(parts[5])
+
+    # btrfs and friends mount under an anonymous device number: use the source.
+    start = by_number.get(devno) or (
+        source.rsplit("/", 1)[-1] if source.startswith("/dev/") else None
+    )
+    if start not in sysfs:
+        return verdict(
+            "unknown",
+            None,
+            f"{fstype} on {source}: not a block device this host lists",
+        )
+
+    def disks(name, seen=()):
+        if name in seen:
+            return []
+        parent = sysfs.get(name, "").split("/")[-2:-1]
+        if name not in rotational and parent and parent[0] in rotational:
+            name = parent[0]  # a partition: its disk
+        below = slaves.get(name, [])
+        if not below:
+            return [name]
+        return [d for s in below for d in disks(s, (*seen, name))]
+
+    leaves = sorted(set(disks(start)))
+    out["devices"] = leaves
+    kinds = {
+        "nvme"
+        if d.startswith("nvme")
+        else {"0": "ssd", "1": "hdd"}.get(rotational.get(d))
+        for d in leaves
+    }
+    chain = f"{fstype} on {source}, disks {' '.join(leaves)}"
+    if None in kinds:
+        return verdict("unknown", None, f"{chain}: no rotational flag")
+    if len(kinds) > 1:
+        return verdict("mixed", "medium", f"{chain}: {' and '.join(sorted(kinds))}")
+    (kind,) = kinds
+    virtual = any(d.startswith(("vd", "xvd")) for d in leaves) or (
+        "hypervisor" in " ".join(sections.get("cpuinfo", []))
+    )
+    if virtual:
+        return verdict(
+            kind, "low", f"{chain}: virtual machine, the flag is the hypervisor's"
+        )
+    if kind == "hdd":
+        # RAID controllers and USB bridges report rotational=1 for SSDs too.
+        return verdict(kind, "medium", f"{chain}: rotational=1")
+    return verdict(kind, "high", f"{chain}: rotational=0")
+
+
+def parse_witness(text: str) -> Optional[dict]:
+    """The fingerprint a witness describes, or None if it does not name a system."""
+    sections = _sections(text)
 
     uname = (sections.get("uname", []) + [""] * 4)[:4]
     system, hostname, kernel, arch = (x.strip() or None for x in uname)
@@ -121,6 +332,16 @@ def parse_witness(text: str) -> Optional[dict]:
             if size and size != "0":
                 cache[label] = f"{int(size) // 1024}K"
 
+    mem_kb = (sections.get("meminfo") or ["0 0"])[0].split()[1:2]  # MemTotal: N kB
+    total = int(mem_kb[0]) * 1024 if mem_kb and mem_kb[0].isdigit() else None
+    if sysctl.get("hw.memsize", "").isdigit():
+        total = int(sysctl["hw.memsize"])
+    memory = {"total_bytes": total, **_memory_kind(sections, "hypervisor" in flags)}
+    freq = {
+        path.rsplit("/", 1)[-1]: value
+        for path, value in _key_values(sections.get("cpufreq", [])).items()
+    }
+
     level = None
     if arch == "x86_64":
         for lvl, need in X86_LEVELS.items():
@@ -147,25 +368,33 @@ def parse_witness(text: str) -> Optional[dict]:
             "x86_64_level": level,
             "flags": sorted(flags),
             "cache": dict(sorted(cache.items())),
+            # cpuinfo_max_freq (kHz), scaling_governor, scaling_driver, boost.
+            "freq": freq,
             # Everything else /proc/cpuinfo says about the first core, as read.
             "info": {k: v for k, v in info.items() if k not in _VOLATILE},
         },
+        "memory": memory,
         "gpu": gpus,
     }
 
 
-def host_fingerprint() -> Optional[dict]:
-    """The fingerprint of this machine, or None where the shell cannot tell."""
+def read_witness(out_dir: Path = Path(".")) -> str:
+    """The witness of this machine, as a rule writing into *out_dir* would leave it."""
     try:
-        out = subprocess.run(
+        return subprocess.run(
             ["sh", "-c", WITNESS_COMMANDS],
             capture_output=True,
             text=True,
             timeout=10,
+            env={**os.environ, "OUTPUT_DIR": str(out_dir)},
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    return parse_witness(out)
+        return ""
+
+
+def host_fingerprint() -> Optional[dict]:
+    """The fingerprint of this machine, or None where the shell cannot tell."""
+    return parse_witness(read_witness())
 
 
 def _digest(obj) -> str:
@@ -176,22 +405,21 @@ def fingerprint_id(fingerprint: dict) -> str:
     return _digest(fingerprint)
 
 
-def host_class(fingerprint: dict) -> dict:
+def host_cpu_class(fingerprint: dict) -> dict:
     """{"id", "fields"}: the compared part of a fingerprint and its hash."""
     cpu = fingerprint.get("cpu") or {}
     fields = {
         "arch": fingerprint.get("arch"),
         "x86_64_level": cpu.get("x86_64_level"),
         "vector_flags": [f for f in cpu.get("flags", []) if _VECTOR_FLAG.match(f)],
-        "gpu": sorted(set(fingerprint.get("gpu") or [])),
     }
     assert tuple(fields) == CLASS_FIELDS
     return {"id": _digest(fields), "fields": fields}
 
 
 def class_difference(mine: dict, other: dict) -> List[str]:
-    """One phrase per field of two fingerprints' classes that differs."""
-    a, b = host_class(mine)["fields"], host_class(other)["fields"]
+    """One phrase per field of two fingerprints' CPU classes that differs."""
+    a, b = host_cpu_class(mine)["fields"], host_cpu_class(other)["fields"]
     out = []
     for name in CLASS_FIELDS:
         if a[name] == b[name]:
@@ -237,35 +465,44 @@ def node_dirs(out_dir: Path, relative_dirs: Iterable[str]) -> List[Path]:
 
 
 def collect_witnesses(out_dir: Path, dirs: Iterable[Path]) -> None:
-    """Turn each node's witness into a stored fingerprint and a `.host` id."""
+    """Turn each node's witness into a stored fingerprint and a `.host` record:
+    {"host": the fingerprint's id, "allocation": what the job was given there,
+    "storage": what the node directory is stored on}."""
     for d in dirs:
         raw = d / WITNESS_FILE
         if not raw.is_file():
             continue
-        fingerprint = parse_witness(raw.read_text(errors="replace"))
+        text = raw.read_text(errors="replace")
+        fingerprint = parse_witness(text)
         if fingerprint is not None:
-            (d / HOST_FILE).write_text(store_fingerprint(out_dir, fingerprint) + "\n")
+            record = {
+                "host": store_fingerprint(out_dir, fingerprint),
+                "allocation": parse_allocation(text),
+                "storage": parse_storage(text),
+            }
+            (d / HOST_FILE).write_text(json.dumps(record) + "\n")
         raw.unlink()
 
 
+def read_host_record(node_dir: Path) -> Optional[dict]:
+    try:
+        return json.loads((Path(node_dir) / HOST_FILE).read_text())
+    except (OSError, ValueError):
+        return None
+
+
 def host_change(out_dir: Path, dirs: Iterable[Path], mine: dict) -> Optional[str]:
-    """Why results in *dirs* were computed on a host of another class than *mine*, or None."""
-    ids = set()
-    for d in dirs:
-        try:
-            ids.add((d / HOST_FILE).read_text().strip())
-        except OSError:
-            pass
-    my_class = host_class(mine)["id"]
+    """Why results in *dirs* were computed on a host of another CPU class than *mine*, or None."""
+    ids = {r["host"] for r in map(read_host_record, dirs) if r}
     others = []
     for fid in sorted(ids):
         fingerprint = read_fingerprint(out_dir, fid)
-        if fingerprint and host_class(fingerprint)["id"] != my_class:
-            diff = "; ".join(class_difference(mine, fingerprint))
-            others.append(f"{fingerprint.get('hostname')} ({diff})")
+        diff = fingerprint and class_difference(mine, fingerprint)
+        if diff:
+            others.append(f"{fingerprint.get('hostname')} ({'; '.join(diff)})")
     if not others:
         return None
     return (
-        f"'{out_dir}' holds results computed on a host of another class than this one: "
+        f"'{out_dir}' holds results computed on a host of another CPU class than this one: "
         f"{', '.join(others)}. New results will be mixed with them."
     )

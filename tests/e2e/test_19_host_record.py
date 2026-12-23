@@ -13,7 +13,7 @@ import pytest
 from omnibenchmark.host_report import (
     HOST_FILE,
     WITNESS_FILE,
-    host_class,
+    host_cpu_class,
     read_fingerprint,
     store_fingerprint,
 )
@@ -27,26 +27,27 @@ def test_host_record(tmp_path, bundled_repos, keep_files):
     config_file = runner.setup_test_environment(config, "15_flat_layout.yaml")
     first = runner.execute_cli_command(config_file)
     out = runner.out_dir
-    assert "another class" not in first.stdout + first.stderr
+    assert "another CPU class" not in first.stdout + first.stderr
 
     run = json.loads((out / ".metadata" / "runs.jsonl").read_text().splitlines()[-1])
     launch = read_fingerprint(out, run["host"])
-    assert run["host_class"] == host_class(launch)
+    assert run["host_cpu_class"] == host_cpu_class(launch)
 
     # Scatter and gather nodes alike: one witness each, parsed and removed.
     records = [p for p in out.rglob(HOST_FILE) if "by-params" not in p.parts]
     assert len(records) == 13  # the plan's nodes
     assert not list(out.rglob(WITNESS_FILE))
-    hosts = {p.read_text().strip() for p in records}
+    hosts = {json.loads(p.read_text())["host"] for p in records}
     assert len(hosts) == 1  # one machine ran everything
     (fid,) = hosts
-    assert host_class(read_fingerprint(out, fid)) == host_class(launch)
+    assert host_cpu_class(read_fingerprint(out, fid)) == host_cpu_class(launch)
 
     # Pretend one node came from a host of another architecture.
     other = json.loads(json.dumps(launch))
     other["hostname"] = "elsewhere"
     other["arch"] = "riscv64"
-    sorted(records)[0].write_text(store_fingerprint(out, other) + "\n")
+    fake = {"host": store_fingerprint(out, other), "allocation": {}}
+    sorted(records)[0].write_text(json.dumps(fake))
     second = runner.execute_cli_command(config_file)
     said = " ".join((second.stdout + second.stderr).split())
-    assert "another class" in said and "elsewhere" in said
+    assert "another CPU class" in said and "elsewhere" in said
