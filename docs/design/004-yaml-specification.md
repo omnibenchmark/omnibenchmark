@@ -313,6 +313,27 @@ Modules MUST NOT declare these in their YAML configuration.
   range: `{a..c}`, `{1..9..2}` and `{-1..1}` stay literal, as does any
   range below 0.9.0 or in the legacy `values:` form. The value MUST be
   quoted; unquoted, `{1..2}` is a YAML mapping.
+- **Lineage reference**: `{LABEL.params.KEY}` resolves, per lineage, to the
+  value of `KEY` in the parameters of the node providing lineage label `LABEL`
+  (`k: "{source.params.ideal_components}"`, with `provides: [source]` on an
+  upstream stage). `LABEL` is the same label namespace `requires:` matches
+  against. Labels are inherited downstream, so the reference resolves at any
+  depth; below a fan-in join, a label from any branch resolves. A
+  whole-value reference keeps the upstream value's type, so the resolved node is
+  indistinguishable from one written with the literal inline — including its
+  parameter hash, hence its output directory. An embedded reference
+  (`tag: "run-{source.params.n}"`) interpolates as text; text that matches no
+  reference is left alone, so literal braces in a value are safe.
+
+  Resolution happens at plan time, before the parameter hash is taken. An
+  unresolvable reference — unknown label, or an upstream module declaring no
+  such parameter — is a `DAG construction failed` error. It is *not* a
+  conditional-execution mechanism; use `requires:` or `exclude:` to drop a
+  combination.
+
+  In a gather with `group_by` (api ≥ 0.8.0), references resolve from the group
+  node's lineage, never from the members (design 010 §3.2.1). A global gather,
+  or any gather before 0.8.0, has no lineage, so a reference there is an error.
 
 #### Wildcard-Based Resolution
 

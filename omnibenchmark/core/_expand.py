@@ -28,6 +28,7 @@ from omnibenchmark.core._lineage import (
     iter_ancestors,
     join_hash,
     lineage_module_ids,
+    resolve_param_refs,
     satisfies_requires,
     select_input_bundles,
 )
@@ -294,6 +295,23 @@ def expand_gather_stage(
                     f"group cannot run."
                 )
 
+            group_node = group_nodes.get(gval) if by_node else None
+            # Before the hash, as in the scatter path. A gather without a group
+            # node (global, or api < 0.8.0) has no lineage, so any reference
+            # raises.
+            try:
+                params = resolve_param_refs(
+                    (group_node,) if group_node is not None else (), params
+                )
+            except ValueError as e:
+                hint = (
+                    ""
+                    if group_node is not None
+                    else " Only a gather with `group_by` on api_version >= 0.8.0 "
+                    "has a lineage to resolve parameters from."
+                )
+                raise ValueError(f"Module '{module_id}': {e}.{hint}") from e
+
             param_id = f".{params.hash_short()}" if params else ".default"
             member_ids = list(dict.fromkeys(mid for mid, _f, _p in kept))
             # A member without a node at a split stage was dropped above.
@@ -314,7 +332,6 @@ def expand_gather_stage(
             # From 0.8.0 a node without parameters has no `.default` in its
             # id either, as in its directory (007 §3.1.1).
             id_seg = segment.removeprefix(".default") if flat else segment
-            group_node = group_nodes.get(gval) if by_node else None
             if group_node is not None:
                 # A child of the group node: same id spine as a scatter child.
                 node_id = f"{group_node.id}-{stage.id}-{module_id}{id_seg}"
@@ -635,6 +652,13 @@ def expand_scatter_stage(
                             f"(upstream context: {upstream})"
                         )
                         continue
+
+                # Before the hash: param_id feeds the node id, the output
+                # directory segment and the human-readable symlink, so two
+                # nodes whose `k` really differs must not share one. A bad
+                # reference raises out of the per-module `try`, skipping this
+                # module's remaining combinations.
+                params = resolve_param_refs(members, params)
 
                 param_id = f".{params.hash_short()}" if params else ".default"
                 # From 0.8.0 a node without parameters has no `.default` in

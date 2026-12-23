@@ -19,6 +19,7 @@ from omnibenchmark.core._lineage import (
 )
 from omnibenchmark.core._paths import make_human_name as _make_human_name
 from omnibenchmark.model.benchmark import APIVersion, GatherSpec, Stage
+from omnibenchmark.model.resolved import TemplateContext
 
 
 def _fake_benchmark():
@@ -221,7 +222,7 @@ def test_gather_whose_producers_were_all_pruned_is_skipped():
 def _node(
     node_id, parent_id, stage_id, module_id, node_dir, provides=None, param_id=""
 ):
-    ctx = SimpleNamespace(provides=dict(provides or {}))
+    ctx = TemplateContext(provides=dict(provides or {}))
     return SimpleNamespace(
         id=node_id,
         parent_id=parent_id,
@@ -2077,3 +2078,148 @@ def test_group_by_list_changes_the_plan_hash_only_when_it_has_several_stages():
     # The hash this plan had before the list form existed: an out dir built
     # then must still be read as the same plan.
     assert plain.summary_hash().startswith("6c59375b7e5e48d8")
+
+
+# ---------------------------------------------------------------------------
+# {label.params.key}: parameter values resolved from the lineage
+# ---------------------------------------------------------------------------
+
+
+def _param_ref_yaml(method_params, data_extra=""):
+    """data (D1: ideal_components=10, D2: 25) -> method (M1 with `method_params`)."""
+    return f"""
+id: t
+description: t
+version: '1.0'
+benchmarker: me
+api_version: 0.7.0
+software_backend: host
+software_environments:
+  env: {{description: e, easyconfig: e.eb}}
+stages:
+  - id: data{_line(data_extra, 4)}
+    outputs: [{{id: data.out, path: "{{name}}_d.txt"}}]
+    modules:
+      - id: D1
+{_BLOCK_REPO}
+        parameters: [{{ideal_components: 10}}]
+      - id: D2
+{_BLOCK_REPO}
+        parameters: [{{ideal_components: 25}}]
+  - id: method
+    inputs: [data.out]
+    outputs: [{{id: method.out, path: "{{name}}_m.txt"}}]
+    modules:
+      - id: M1
+{_BLOCK_REPO}
+        parameters: [{method_params}]
+"""
+
+
+def _k_by_root(nodes, key="k"):
+    method = [n for n in nodes if n.stage_id == "method"]
+    return {n.template_context.provides["dataset"]: n.parameters[key] for n in method}
+
+
+@pytest.mark.short
+def test_param_ref_resolves_per_lineage_keeping_native_type():
+    nodes, _, errors = _plan(
+        _param_ref_yaml('{k: "{dataset.params.ideal_components}"}')
+    )
+    assert errors == []
+    assert _k_by_root(nodes) == {"D1": 10, "D2": 25}
+    method = [n for n in nodes if n.stage_id == "method"]
+    assert all(isinstance(n.parameters["k"], int) for n in method)
+
+
+@pytest.mark.short
+def test_param_ref_resolves_a_declared_provides_label():
+    nodes, _, errors = _plan(
+        _param_ref_yaml(
+            '{k: "{treatment.params.ideal_components}"}',
+            data_extra="provides: [treatment]",
+        )
+    )
+    assert errors == []
+    assert _k_by_root(nodes) == {"D1": 10, "D2": 25}
+
+
+@pytest.mark.short
+@pytest.mark.parametrize("api", ["0.7.0", "0.8.0"])
+def test_param_hash_follows_the_resolved_value(api):
+    """The hash is taken after resolution, so the two nodes never share a
+    param directory, in the nested (0.7.0) or the flat (0.8.0) layout."""
+    text = _param_ref_yaml('{k: "{dataset.params.ideal_components}"}')
+    if api == "0.8.0":
+        text = (
+            text.replace("api_version: 0.7.0", "api_version: 0.8.0")
+            .replace("data.out", "data_out")
+            .replace("method.out", "method_out")
+            .replace("{name}", "{module.id}")
+        )
+    nodes, _, errors = _plan(text)
+    assert errors == []
+    method = [n for n in nodes if n.stage_id == "method"]
+    assert len({n.param_id for n in method}) == 2
+    assert len({n.get_output_list()[0] for n in method}) == 2
+
+
+@pytest.mark.short
+def test_literal_params_still_share_one_hash():
+    nodes, _, _ = _plan(_param_ref_yaml("{k: 3}"))
+    method = [n for n in nodes if n.stage_id == "method"]
+    assert len({n.param_id for n in method}) == 1
+
+
+@pytest.mark.short
+@pytest.mark.parametrize(
+    "ref, message",
+    [
+        ("{dataset.params.nonexistent}", "declares no parameter 'nonexistent'"),
+        ("{treatment.params.dose}", "Unknown lineage label 'treatment'"),
+    ],
+)
+def test_bad_param_ref_is_a_dag_error(ref, message):
+    _, _, errors = _plan(_param_ref_yaml(f'{{k: "{ref}"}}'))
+    assert errors and message in errors[0][2]
+
+
+def _gather_param_ref_yaml(ref, **kwargs):
+    """`_gather_inputs_yaml` with x=1/x=2 on D1/D2 and `k: ref` on the gather."""
+    text = _gather_inputs_yaml(**kwargs)
+    for module, params in [
+        ("D1", "{x: 1}"),
+        ("D2", "{x: 2}"),
+        ("PM", f'{{k: "{ref}"}}'),
+    ]:
+        head = f"      - id: {module}\n{_BLOCK_REPO}\n"
+        assert head in text
+        text = text.replace(head, f"{head}        parameters: [{params}]\n")
+    return text
+
+
+@pytest.mark.short
+def test_gather_param_ref_resolves_from_its_group_node():
+    nodes, _, errors = _plan(_gather_param_ref_yaml("{dataset.params.x}"))
+    assert errors == []
+    gathers = [n for n in nodes if n.stage_id == "pcam"]
+    assert sorted(n.parameters["k"] for n in gathers) == [1, 2]
+    assert len({n.param_id for n in gathers}) == 2
+
+
+@pytest.mark.short
+@pytest.mark.parametrize(
+    "api, group_by, inputs, ref, message",
+    [
+        ("0.8.0", "group_by: feat", "[feat_out]", "{nope.params.x}", "Unknown lineage"),
+        ("0.8.0", "", None, "{dataset.params.x}", "has a lineage"),
+        ("0.7.0", "group_by: feat", None, "{dataset.params.x}", "has a lineage"),
+    ],
+)
+def test_unresolvable_gather_param_ref_raises(api, group_by, inputs, ref, message):
+    text = _gather_param_ref_yaml(ref, api=api, group_by=group_by, inputs=inputs)
+    text = text.replace("    inputs: None\n", "")
+    if api == "0.7.0":
+        text = text.replace("{module.id}", "{name}")
+    with pytest.raises(ValueError, match=message):
+        _plan(text)
