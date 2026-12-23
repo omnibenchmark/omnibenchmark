@@ -702,6 +702,10 @@ class BenchmarkValidator:
         # Import here to avoid circular imports
         from .benchmark import SoftwareBackendEnum
 
+        if software_backend == SoftwareBackendEnum.podman:
+            # An image reference, not a path to resolve.
+            return software.docker
+
         environment = None
         if (
             software_backend == SoftwareBackendEnum.apptainer

@@ -36,11 +36,12 @@ _ob_fail() {
 }
 
 # _ob_timeout SECONDS CMD...: GNU `timeout -k 30`, which macOS lacks. Returns
-# 124 when the time ran out (KILL 30 s after TERM), 125 when interrupted,
-# else CMD's status. Runs in the rule's own shell, not a subshell: that shell
-# is the one Ctrl-C and Snakemake's terminate() signal.
+# 124 when the time ran out (KILL 30 s after TERM), else CMD's status. Sets
+# ob_run's `stopped` when interrupted; a status could be CMD's own, as podman's
+# 125 is. Runs in the rule's own shell, not a subshell: that shell is the one
+# Ctrl-C and Snakemake's terminate() signal.
 _ob_timeout() {
-    local t=$1 flag pid watcher rc stopped=""
+    local t=$1 flag pid watcher rc
     shift
     flag=$(mktemp)
     rm -f "$flag"
@@ -69,7 +70,7 @@ _ob_timeout() {
     trap - INT TERM HUP
     kill $watcher 2> /dev/null
     wait $watcher 2> /dev/null
-    [ -z "$stopped" ] || return 125
+    [ -z "$stopped" ] || return 130
     if [ -e "$flag" ]; then
         rm -f "$flag"
         return 124
@@ -78,7 +79,7 @@ _ob_timeout() {
 }
 
 ob_run() {
-    local d rc up="" t=${OB_TIMEOUT:-0} err fifo teepid msg cmd=("$@")
+    local d rc stopped="" up="" t=${OB_TIMEOUT:-0} err fifo teepid msg cmd=("$@")
     rm -f "$OB_OUT/$OB_NODE/failure.json"
     for d in ${OB_UPSTREAM:-}; do
         [ -e "$OB_OUT/$d/failure.json" ] && up+=" $d"
@@ -115,7 +116,7 @@ ob_run() {
     [ -n "$msg" ] || msg=$(grep -v -e '^[[:space:]]*$' -e '^Execution halted' "$err" | tail -n1 || true)
     rm -f "$err"
 
-    if [ "$t" -gt 0 ] && [ "$rc" = 125 ]; then
+    if [ -n "$stopped" ]; then
         echo "ob: interrupted" >&2
         exit 130
     elif [ "$t" -gt 0 ] && [ "$rc" = 124 ]; then

@@ -23,6 +23,7 @@ A benchmark [plan](glossary.md#plan) picks one [backend](glossary.md#software-ba
 - `conda`: builds environments from conda specifications.
 - `apptainer`: runs Apptainer (formerly Singularity) images.
 - `docker`: runs `docker://` images through Apptainer rather than a Docker daemon, so no Docker install is needed and platform support matches `apptainer`.
+- `podman`: runs the environment's `docker` image with `podman run`, limited to the stage's `resources` (2 cores and 2048 MB if unset). A workaround for measuring CPU and memory under enforced limits, not a recommended way to deploy. See [Enforce CPU and memory limits with podman](#enforce-cpu-and-memory-limits-with-podman).
 - `envmodules`: loads environment modules, for example EasyBuild-built ones.
 - `host`: runs modules directly in the current environment. There is no isolation and no reproducibility guarantee, so it suits quick local tests and needs nothing beyond the package itself.
 
@@ -956,6 +957,35 @@ A local SIF file ties the benchmark to machines that have that file, so prefer
 a registry for anything you share. We no longer recommend building SIF files
 by hand as the way to provide environments: publish a Docker image and
 reference it instead.
+
+### Enforce CPU and memory limits with podman
+
+Other backends use a stage's `resources` only to schedule jobs. With
+`software_backend: podman`, each module, gathers included, runs in
+`podman run` with them as hard limits:
+
+```yaml
+api_version: "0.9.0"
+software_backend: podman
+
+software_environments:
+  python:
+    - {type: docker, uri: docker://python:3.12-slim}
+
+stages:
+  - id: methods
+    resources: {cores: 4, mem_mb: 8192}
+```
+
+- `cores` is capped at the CPU count of the machine. The module reads the
+  result from `OB_CORES`.
+- A stage with `gpu` sees all NVIDIA GPUs, through CDI (`nvidia.com/gpu=all`);
+  the number is not enforced. `CUDA_VISIBLE_DEVICES` is passed on.
+- Only the output directory is mounted. A module cannot read files next to
+  the plan.
+- `performance.txt` measures the `podman` client, not the processes in the
+  container.
+- `ob validate outputs` cannot run validators in an environment (`validators.env`).
 
 ## Keep software environments in a separate file
 

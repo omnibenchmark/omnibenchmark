@@ -107,7 +107,7 @@ def prepare_archive_software(benchmark: BenchmarkExecution) -> List[Path]:
         elif which_env == SoftwareBackendEnum.conda:
             files += prepare_archive_software_conda(benchmark)
         else:
-            # For unknown software backends, return empty list
+            # docker, podman: image references, already in the archived plan
             pass
 
     return files

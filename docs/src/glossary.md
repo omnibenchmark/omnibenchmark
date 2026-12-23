@@ -135,7 +135,7 @@ file, an Apptainer image or an environment module. Declared in the plan under
 ## Software backend
 
 How a benchmark's software environments are provided: `conda`, `apptainer`,
-`docker`, `envmodules` or `host`. One per plan. See
+`docker`, `podman`, `envmodules` or `host`. One per plan. See
 [Software backends](howto.md#software-backends).
 
 ## obcommons
